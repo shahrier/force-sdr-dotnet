@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -37,6 +38,7 @@ public sealed class ForceIgnore
 
     private readonly string? _rootDirectory;
     private readonly IgnoreRule[] _rules;
+    private readonly ConcurrentDictionary<string, bool> _directoryVerdictCache = new(StringComparer.Ordinal);
 
     private ForceIgnore(string? rootDirectory, IgnoreRule[] rules)
     {
@@ -158,7 +160,10 @@ public sealed class ForceIgnore
         while (slashIndex >= 0)
         {
             string ancestor = posixRelative[..slashIndex];
-            if (EvaluateRules(ancestor, isDirectory: true))
+            if (_directoryVerdictCache.GetOrAdd(
+                ancestor,
+                static (path, self) => self.EvaluateRules(path, isDirectory: true),
+                this))
             {
                 return true;
             }
@@ -218,6 +223,14 @@ public sealed class ForceIgnore
             line = line[1..];
         }
 
+        // Check interior '/' before stripping unescaped trailing spaces so patterns like "temp/   "
+        // stay anchored to the root directory, matching node-ignore behavior.
+        string rawAfterNegation = negated ? rawLine[1..] : rawLine;
+        string rawAfterLeadingSlash = rawAfterNegation.StartsWith('/') ? rawAfterNegation[1..] : rawAfterNegation;
+        int firstSlash = rawAfterLeadingSlash.IndexOf('/');
+        bool anchored = rawAfterNegation.StartsWith('/')
+            || (firstSlash >= 0 && firstSlash < rawAfterLeadingSlash.Length - 1);
+
         if (line.Length == 0)
         {
             return false;
@@ -235,15 +248,10 @@ public sealed class ForceIgnore
             return false;
         }
 
-        bool anchored = false;
         if (line.StartsWith('/'))
         {
             anchored = true;
             line = line[1..];
-        }
-        else if (line.Contains('/', StringComparison.Ordinal))
-        {
-            anchored = true;
         }
 
         if (line.Length == 0)
@@ -253,7 +261,7 @@ public sealed class ForceIgnore
 
         string regexPattern = GlobToRegex(line, anchored);
         rule = new IgnoreRule(
-            new Regex(regexPattern, RegexOptions.CultureInvariant),
+            new Regex(regexPattern, RegexOptions.CultureInvariant | RegexOptions.NonBacktracking),
             negated,
             directoryOnly);
         return true;

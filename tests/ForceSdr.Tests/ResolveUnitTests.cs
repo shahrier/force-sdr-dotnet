@@ -91,6 +91,20 @@ public sealed class ResolveUnitTests
     }
 
     [Fact]
+    public void ForceIgnore_MatchesNodeIgnoreForTrailingSpacesAfterSlash()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "force-sdr-ignore-trailing");
+
+        ForceIgnore trimmedDir = ForceIgnore.FromContent(root, "temp/\n");
+        Assert.True(trimmedDir.Denies(Path.Combine(root, "temp", "File.cls"), isDirectory: false));
+        Assert.True(trimmedDir.Denies(Path.Combine(root, "main", "default", "classes", "temp", "File.cls"), isDirectory: false));
+
+        ForceIgnore trailingSpaces = ForceIgnore.FromContent(root, "temp/   \n");
+        Assert.True(trailingSpaces.Denies(Path.Combine(root, "temp", "File.cls"), isDirectory: false));
+        Assert.False(trailingSpaces.Denies(Path.Combine(root, "main", "default", "classes", "temp", "File.cls"), isDirectory: false));
+    }
+
+    [Fact]
     public void Resolver_ThrowsExpectedExceptionsForInvalidLayouts()
     {
         string tmp = Path.Combine(Path.GetTempPath(), $"force-sdr-err-{Guid.NewGuid():N}");
