@@ -1,6 +1,8 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using ForceSdr.Cli;
+using ForceSdr.Collections;
 using ForceSdr.Registry;
 using ForceSdr.Resolve;
 
@@ -19,6 +21,7 @@ try
         "--version" or "version" => RunVersion(),
         "registry" => RunRegistry(args[1..]),
         "resolve" => RunResolve(args[1..]),
+        "manifest" => RunManifest(args[1..]),
         _ => Fail($"Unknown command '{args[0]}'. Run 'force-sdr --help' for usage.", "UsageError", 2)
     };
 }
@@ -37,6 +40,10 @@ catch (ExpectedSourceFilesException ex)
 catch (UnexpectedForceIgnoreException ex)
 {
     return Fail(ex.Message, nameof(UnexpectedForceIgnoreException), 1);
+}
+catch (InvalidManifestException ex)
+{
+    return Fail(ex.Message, nameof(InvalidManifestException), 1);
 }
 catch (Exception ex)
 {
@@ -185,6 +192,144 @@ static int RunResolve(string[] args)
     return 0;
 }
 
+static int RunManifest(string[] args)
+{
+    if (args.Length == 0)
+    {
+        return Fail("Expected manifest subcommand: generate or parse.", "UsageError", 2);
+    }
+
+    switch (args[0])
+    {
+        case "generate":
+            return RunManifestGenerate(args[1..]);
+
+        case "parse":
+            return RunManifestParse(args[1..]);
+
+        default:
+            return Fail($"Unknown manifest subcommand '{args[0]}'.", "UsageError", 2);
+    }
+}
+
+static int RunManifestGenerate(string[] args)
+{
+    string? targetPath = null;
+    string apiVersion = PackageManifest.DefaultApiVersion;
+    bool useFsForceIgnore = true;
+    string? outputPath = null;
+    var includeMembers = new List<MetadataMember>();
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--api-version":
+                if (i + 1 >= args.Length)
+                {
+                    return Fail("Missing version after '--api-version'.", "UsageError", 2);
+                }
+
+                apiVersion = args[++i];
+                break;
+
+            case "--include":
+                if (i + 1 >= args.Length)
+                {
+                    return Fail("Missing <Type:FullName> value after '--include'.", "UsageError", 2);
+                }
+
+                string spec = args[++i];
+                int colon = spec.IndexOf(':');
+                if (colon <= 0 || colon >= spec.Length - 1)
+                {
+                    return Fail($"Invalid --include value '{spec}'. Expected 'Type:FullName'.", "UsageError", 2);
+                }
+
+                includeMembers.Add(new MetadataMember(spec[(colon + 1)..], spec[..colon]));
+                break;
+
+            case "--no-forceignore":
+                useFsForceIgnore = false;
+                break;
+
+            case "--output":
+                if (i + 1 >= args.Length)
+                {
+                    return Fail("Missing file path after '--output'.", "UsageError", 2);
+                }
+
+                outputPath = args[++i];
+                break;
+
+            default:
+                if (targetPath is not null)
+                {
+                    return Fail($"Unexpected argument '{args[i]}'.", "UsageError", 2);
+                }
+
+                targetPath = args[i];
+                break;
+        }
+    }
+
+    if (string.IsNullOrEmpty(targetPath))
+    {
+        return Fail("Usage: force-sdr manifest generate <path> [--api-version 68.0] [--include <Type:FullName>...] [--no-forceignore] [--output <file>]", "UsageError", 2);
+    }
+
+    var registry = new RegistryAccess();
+    ComponentSet? includeSet = includeMembers.Count > 0 ? new ComponentSet(includeMembers, registry) : null;
+    ComponentSet set = ComponentSet.FromSource(new FromSourceOptions
+    {
+        FsPaths = [Path.GetFullPath(targetPath)],
+        Registry = registry,
+        Include = includeSet,
+        UseFsForceIgnore = useFsForceIgnore
+    });
+    set.SourceApiVersion = apiVersion;
+
+    string xml = set.GetPackageXml();
+    if (!string.IsNullOrEmpty(outputPath))
+    {
+        string fullOut = Path.GetFullPath(outputPath);
+        string? outDir = Path.GetDirectoryName(fullOut);
+        if (!string.IsNullOrEmpty(outDir))
+        {
+            Directory.CreateDirectory(outDir);
+        }
+
+        File.WriteAllText(fullOut, xml, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+    }
+    else
+    {
+        Console.Out.Write(xml);
+    }
+
+    return 0;
+}
+
+static int RunManifestParse(string[] args)
+{
+    if (args.Length < 1)
+    {
+        return Fail("Usage: force-sdr manifest parse <package.xml>", "UsageError", 2);
+    }
+
+    var resolver = new ManifestResolver();
+    ResolvedManifest resolved = resolver.Resolve(Path.GetFullPath(args[0]));
+    var items = resolved.Components
+        .Select(c => new CliManifestMemberDto(c.Type.Id, c.Type.Name, c.FullName))
+        .OrderBy(c => c.TypeId, StringComparer.Ordinal)
+        .ThenBy(c => c.FullName, StringComparer.Ordinal)
+        .ToList();
+
+    WriteJson(
+        new CliManifestParseResultDto(resolved.ApiVersion, resolved.FullName, items.Count, items),
+        CliJsonContext.Default.CliManifestParseResultDto);
+    return 0;
+}
+
 static CliMetadataTypeDto ToTypeDto(MetadataType t)
 {
     string[] childIds = t.Children?.Types.Keys.Order(StringComparer.Ordinal).ToArray() ?? [];
@@ -306,5 +451,7 @@ static void PrintHelp()
           force-sdr registry suffix <suffix>
           force-sdr registry standard-value-sets
           force-sdr resolve <path> [--no-forceignore] [--expand-children] [--relative-to <baseDir>]
+          force-sdr manifest generate <path> [--api-version 68.0] [--include <Type:FullName>...] [--no-forceignore] [--output <file>]
+          force-sdr manifest parse <package.xml>
         """);
 }

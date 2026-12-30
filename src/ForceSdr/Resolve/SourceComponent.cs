@@ -1,5 +1,6 @@
 using System.Xml;
 using System.Xml.Linq;
+using ForceSdr.Collections;
 using ForceSdr.Registry;
 
 namespace ForceSdr.Resolve;
@@ -8,7 +9,7 @@ namespace ForceSdr.Resolve;
 /// Representation of a Salesforce metadata component in a file tree.
 /// Mirrors <c>SourceComponent</c> from <c>@salesforce/source-deploy-retrieve</c>.
 /// </summary>
-public sealed class SourceComponent
+public sealed class SourceComponent : IMetadataComponent
 {
     public SourceComponent(
         string name,
@@ -80,6 +81,33 @@ public sealed class SourceComponent
     /// Returns <see langword="true"/> unless the metadata type explicitly sets <c>isAddressable: false</c>.
     /// </summary>
     public bool IsAddressable => Type.IsAddressable != false;
+
+    /// <summary>
+    /// Returns whether this component is marked for destructive deletion.
+    /// </summary>
+    public bool IsMarkedForDelete { get; private set; }
+
+    /// <summary>
+    /// Gets the destructive changes phase for this component when marked for deletion.
+    /// </summary>
+    public DestructiveChangesType? DestructiveChangesType { get; private set; }
+
+    /// <summary>
+    /// Marks this component for pre- or post-deploy destructive deletion.
+    /// </summary>
+    public void SetMarkedForDelete(DestructiveChangesType? destructiveChangesType)
+    {
+        if (destructiveChangesType is null)
+        {
+            IsMarkedForDelete = false;
+            DestructiveChangesType = null;
+        }
+        else
+        {
+            IsMarkedForDelete = true;
+            DestructiveChangesType = destructiveChangesType;
+        }
+    }
 
     /// <summary>
     /// Recursively yields all non-ignored content files under <see cref="Content"/>, excluding <see cref="Xml"/>.

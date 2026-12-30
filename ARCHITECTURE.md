@@ -28,12 +28,12 @@
   7. `UiBundleSourceAdapter` — `.uibundle-meta.xml` + `ui-bundle.json` (`outputDir`) + nested text/binary assets (`UIBundle`).
 - Optional later adapters: `DecomposedPermissionSet`, `DigitalExperience`.
 
-## Layer 3 — `Collections` (`src/ForceSdr/Collections`)
+## Layer 3 — `Collections` (`src/ForceSdr/Collections`) — Implemented
 
-- `ComponentSet` implementing set operations, source-path and manifest filtering, and lookup by `(Type, FullName)`.
-- `PackageManifest` (`package.xml`) reader/writer using `System.Xml.Linq` / `XmlReader` + `XmlWriter`.
+- `ComponentSet` implementing set operations, source-path and manifest filtering (including `CustomLabels` → `CustomLabel` filtering), URL-encoded/decoded key matching (`DecodeableMap`), wildcard & parent membership checks, split-package multi-source retention, destructive changes (`Pre` / `Post`), and `GetComponentFilenames`.
+- `PackageManifest` (`package.xml` / `destructiveChanges*.xml`) reader/writer (`ManifestResolver` + `PackageManifest.ToXml`) using DTD-prohibited `XmlReader`/`XmlWriter` + `XDocument`.
 - `apiVersion` and `sourceApiVersion` support with `DefaultApiVersion = "68.0"` (caller-configurable via `ApiVersion` / `SourceApiVersion`, `package.xml`, or `sfdx-project.json`; no legacy `58.0` fallback).
-- Version-gated rules matching upstream SDR `13.18.0`: `RunRelevantTests` requires `>= 66.0`, `ComputeApp` bumps manifest `<version>` to at least `68.0`, and JWT-based SOAP Metadata API calls require `>= 68.0`.
+- Version-gated rules matching upstream SDR `13.18.0`: `ComputeApp` bumps manifest `<version>` to at least `68.0` (with `RunRelevantTests >= 66.0` and JWT-based SOAP `>= 68.0` queued for Layer 5).
 
 ## Layer 4 — `Convert` (`src/ForceSdr/Convert`)
 
@@ -58,7 +58,7 @@
 ## Companion Binary — `ForceSdr.Cli` (`src/ForceSdr.Cli`)
 
 - Thin shell over `ForceSdr` compiled with `<PublishAot>true</PublishAot>` into a standalone `force-sdr` executable (`osx-arm64`, `osx-x64`, `win-x64`, `linux-x64`) with zero `.NET` runtime requirement and minimal supply-chain blast radius.
-- **One-shot CLI mode (`--json` output):** `registry` and `resolve` implemented; `manifest` and `convert` planned (growing one command per milestone).
+- **One-shot CLI mode (`--json` output):** `registry`, `resolve`, and `manifest` implemented; `convert` planned (growing one command per milestone).
 - **Persistent stdio mode (`force-sdr stdio`):** newline-delimited JSON-RPC over stdin/stdout so Node/Electron apps, editors, and CI tools can reuse one long-lived sidecar process without port conflicts, firewall prompts, or bundling Node's SDR dependency tree.
 - Continuous Native-AOT publish verification at every milestone catches trim/AOT issues early.
 
@@ -76,6 +76,6 @@ To guarantee parity with official Salesforce behavior without guessing edge case
 
 - **Milestone 1 (Done):** `.NET 10` setup, Layer 1 (`RegistryJsonContext`, models, `RegistryAccess`), and `parity/dump-registry.mjs` -> `parity/snapshots/registry.json` verified 1:1 in `RegistryParityTests`.
 - **Milestone 2 (Done):** Layer 2 (`Resolve`) with fixture-based parity tests covering all 7 core adapters (including `UIBundle`, `StaticResource`, URL-escaped `Layout` names, and Platform Event `__e` objects), plus `src/ForceSdr.Cli` (`registry` + `resolve` commands, portable Native-AOT binary).
-- **Milestone 3 (Next):** Layer 3 (`Collections` / `ComponentSet` + `PackageManifest` with API `68.0` baseline) + `force-sdr manifest`.
-- **Milestone 4:** Layer 4 (`Convert` / Source <-> MDAPI + ZIP) + `force-sdr convert` and `force-sdr stdio` JSON-RPC sidecar mode.
+- **Milestone 3 (Done):** Layer 3 (`Collections` / `ComponentSet` + `PackageManifest` + `ManifestResolver` with API `68.0` baseline) + `force-sdr manifest` (`generate` / `parse`), verified 1:1 in `CollectionsParityTests`.
+- **Milestone 4 (Next):** Layer 4 (`Convert` / Source <-> MDAPI + ZIP) + `force-sdr convert` and `force-sdr stdio` JSON-RPC sidecar mode.
 - **Milestone 5:** Layer 5 (`Client` / Metadata API SOAP client).

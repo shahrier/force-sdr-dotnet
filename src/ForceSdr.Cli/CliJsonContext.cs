@@ -57,12 +57,24 @@ internal sealed record CliResolveResultDto(
     [property: JsonPropertyName("count")] int Count,
     [property: JsonPropertyName("components")] IReadOnlyList<CliComponentDto> Components);
 
+internal sealed record CliManifestMemberDto(
+    [property: JsonPropertyName("typeId")] string TypeId,
+    [property: JsonPropertyName("typeName")] string TypeName,
+    [property: JsonPropertyName("fullName")] string FullName);
+
+internal sealed record CliManifestParseResultDto(
+    [property: JsonPropertyName("apiVersion")] string? ApiVersion,
+    [property: JsonPropertyName("fullName")] string? FullName,
+    [property: JsonPropertyName("count")] int Count,
+    [property: JsonPropertyName("components")] IReadOnlyList<CliManifestMemberDto> Components);
+
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(CliErrorDto))]
 [JsonSerializable(typeof(CliVersionDto))]
 [JsonSerializable(typeof(CliMetadataTypeDto))]
 [JsonSerializable(typeof(CliStandardValueSetsDto))]
 [JsonSerializable(typeof(CliResolveResultDto))]
+[JsonSerializable(typeof(CliManifestParseResultDto))]
 internal sealed partial class CliJsonContext : JsonSerializerContext
 {
 }

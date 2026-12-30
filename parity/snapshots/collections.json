@@ -1,0 +1,325 @@
+{
+  "upstreamVersion": "13.18.0",
+  "cases": [
+    {
+      "name": "from-source-basic",
+      "sourceApiVersion": "68.0",
+      "members": [
+        {
+          "typeId": "apexclass",
+          "typeName": "ApexClass",
+          "fullName": "AccountService",
+          "isSource": true
+        },
+        {
+          "typeId": "apextrigger",
+          "typeName": "ApexTrigger",
+          "fullName": "AccountTrigger",
+          "isSource": true
+        },
+        {
+          "typeId": "approvalprocess",
+          "typeName": "ApprovalProcess",
+          "fullName": "Account.Credit_Review",
+          "isSource": true
+        },
+        {
+          "typeId": "auradefinitionbundle",
+          "typeName": "AuraDefinitionBundle",
+          "fullName": "statusBadge",
+          "isSource": true
+        },
+        {
+          "typeId": "customfield",
+          "typeName": "CustomField",
+          "fullName": "Account.External_Ref__c",
+          "isSource": true
+        },
+        {
+          "typeId": "customlabels",
+          "typeName": "CustomLabels",
+          "fullName": "CustomLabels",
+          "isSource": true
+        },
+        {
+          "typeId": "customobject",
+          "typeName": "CustomObject",
+          "fullName": "Invoice__c",
+          "isSource": true
+        },
+        {
+          "typeId": "customobject",
+          "typeName": "CustomObject",
+          "fullName": "Order_Event__e",
+          "isSource": true
+        },
+        {
+          "typeId": "emailfolder",
+          "typeName": "EmailFolder",
+          "fullName": "Sales_Templates",
+          "isSource": true
+        },
+        {
+          "typeId": "emailtemplate",
+          "typeName": "EmailTemplate",
+          "fullName": "Sales_Templates/Welcome_Email",
+          "isSource": true
+        },
+        {
+          "typeId": "flow",
+          "typeName": "Flow",
+          "fullName": "Order_Approval",
+          "isSource": true
+        },
+        {
+          "typeId": "layout",
+          "typeName": "Layout",
+          "fullName": "Contact-Contact Layout %28Active%29",
+          "isSource": true
+        },
+        {
+          "typeId": "lightningcomponentbundle",
+          "typeName": "LightningComponentBundle",
+          "fullName": "orderCard",
+          "isSource": true
+        },
+        {
+          "typeId": "lightningmessagechannel",
+          "typeName": "LightningMessageChannel",
+          "fullName": "OrderUpdated",
+          "isSource": true
+        },
+        {
+          "typeId": "permissionset",
+          "typeName": "PermissionSet",
+          "fullName": "Support_Agent",
+          "isSource": true
+        },
+        {
+          "typeId": "queue",
+          "typeName": "Queue",
+          "fullName": "Tier1_Support",
+          "isSource": true
+        },
+        {
+          "typeId": "staticresource",
+          "typeName": "StaticResource",
+          "fullName": "appAssets",
+          "isSource": true
+        },
+        {
+          "typeId": "staticresource",
+          "typeName": "StaticResource",
+          "fullName": "brandLogo",
+          "isSource": true
+        },
+        {
+          "typeId": "uibundle",
+          "typeName": "UIBundle",
+          "fullName": "samplePortal",
+          "isSource": true
+        }
+      ],
+      "packageXml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Package xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <types>\n        <members>AccountService</members>\n        <name>ApexClass</name>\n    </types>\n    <types>\n        <members>AccountTrigger</members>\n        <name>ApexTrigger</name>\n    </types>\n    <types>\n        <members>Account.Credit_Review</members>\n        <name>ApprovalProcess</name>\n    </types>\n    <types>\n        <members>statusBadge</members>\n        <name>AuraDefinitionBundle</name>\n    </types>\n    <types>\n        <members>Account.External_Ref__c</members>\n        <members>Invoice__c.Amount__c</members>\n        <members>Order_Event__e.Order_Id__c</members>\n        <name>CustomField</name>\n    </types>\n    <types>\n        <members>Alpha_Banner</members>\n        <members>Beta_Notice</members>\n        <name>CustomLabel</name>\n    </types>\n    <types>\n        <members>CustomLabels</members>\n        <name>CustomLabels</name>\n    </types>\n    <types>\n        <members>Invoice__c</members>\n        <members>Order_Event__e</members>\n        <name>CustomObject</name>\n    </types>\n    <types>\n        <members>Sales_Templates</members>\n        <members>Sales_Templates/Welcome_Email</members>\n        <name>EmailTemplate</name>\n    </types>\n    <types>\n        <members>Order_Approval</members>\n        <name>Flow</name>\n    </types>\n    <types>\n        <members>Contact-Contact Layout %28Active%29</members>\n        <name>Layout</name>\n    </types>\n    <types>\n        <members>orderCard</members>\n        <name>LightningComponentBundle</name>\n    </types>\n    <types>\n        <members>OrderUpdated</members>\n        <name>LightningMessageChannel</name>\n    </types>\n    <types>\n        <members>Support_Agent</members>\n        <name>PermissionSet</name>\n    </types>\n    <types>\n        <members>Tier1_Support</members>\n        <name>Queue</name>\n    </types>\n    <types>\n        <members>appAssets</members>\n        <members>brandLogo</members>\n        <name>StaticResource</name>\n    </types>\n    <types>\n        <members>samplePortal</members>\n        <name>UIBundle</name>\n    </types>\n    <types>\n        <members>Invoice__c.Positive_Amount</members>\n        <name>ValidationRule</name>\n    </types>\n    <version>68.0</version>\n</Package>\n"
+    },
+    {
+      "name": "from-source-include-custom-label",
+      "sourceApiVersion": "68.0",
+      "members": [
+        {
+          "typeId": "customlabel",
+          "typeName": "CustomLabel",
+          "fullName": "Alpha_Banner",
+          "isSource": true
+        }
+      ],
+      "packageXml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Package xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <types>\n        <members>Alpha_Banner</members>\n        <name>CustomLabel</name>\n    </types>\n    <version>68.0</version>\n</Package>\n"
+    },
+    {
+      "name": "from-source-include-custom-field-and-wildcard",
+      "sourceApiVersion": "68.0",
+      "members": [
+        {
+          "typeId": "apexclass",
+          "typeName": "ApexClass",
+          "fullName": "AccountService",
+          "isSource": true
+        },
+        {
+          "typeId": "customfield",
+          "typeName": "CustomField",
+          "fullName": "Invoice__c.Amount__c",
+          "isSource": true
+        },
+        {
+          "typeId": "layout",
+          "typeName": "Layout",
+          "fullName": "Contact-Contact Layout %28Active%29",
+          "isSource": true
+        }
+      ],
+      "packageXml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Package xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <types>\n        <members>AccountService</members>\n        <name>ApexClass</name>\n    </types>\n    <types>\n        <members>Invoice__c.Amount__c</members>\n        <name>CustomField</name>\n    </types>\n    <types>\n        <members>Contact-Contact Layout %28Active%29</members>\n        <name>Layout</name>\n    </types>\n    <version>68.0</version>\n</Package>\n"
+    },
+    {
+      "name": "from-manifest-only",
+      "sourceApiVersion": "68.0",
+      "members": [
+        {
+          "typeId": "apexclass",
+          "typeName": "ApexClass",
+          "fullName": "AccountService",
+          "isSource": false
+        },
+        {
+          "typeId": "customfield",
+          "typeName": "CustomField",
+          "fullName": "Invoice__c.Amount__c",
+          "isSource": false
+        },
+        {
+          "typeId": "customlabel",
+          "typeName": "CustomLabel",
+          "fullName": "Alpha_Banner",
+          "isSource": false
+        },
+        {
+          "typeId": "emailfolder",
+          "typeName": "EmailFolder",
+          "fullName": "Sales_Templates",
+          "isSource": false
+        },
+        {
+          "typeId": "emailtemplate",
+          "typeName": "EmailTemplate",
+          "fullName": "Sales_Templates/Welcome_Email",
+          "isSource": false
+        },
+        {
+          "typeId": "flow",
+          "typeName": "Flow",
+          "fullName": "*",
+          "isSource": false
+        },
+        {
+          "typeId": "layout",
+          "typeName": "Layout",
+          "fullName": "Contact-Contact Layout (Active)",
+          "isSource": false
+        },
+        {
+          "typeId": "report",
+          "typeName": "Report",
+          "fullName": "Ops_Reports/Daily_Summary",
+          "isSource": false
+        },
+        {
+          "typeId": "reportfolder",
+          "typeName": "ReportFolder",
+          "fullName": "Ops_Reports",
+          "isSource": false
+        },
+        {
+          "typeId": "uibundle",
+          "typeName": "UIBundle",
+          "fullName": "samplePortal",
+          "isSource": false
+        }
+      ],
+      "packageXml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Package xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <types>\n        <members>AccountService</members>\n        <name>ApexClass</name>\n    </types>\n    <types>\n        <members>Invoice__c.Amount__c</members>\n        <name>CustomField</name>\n    </types>\n    <types>\n        <members>Alpha_Banner</members>\n        <name>CustomLabel</name>\n    </types>\n    <types>\n        <members>Sales_Templates</members>\n        <members>Sales_Templates/Welcome_Email</members>\n        <name>EmailTemplate</name>\n    </types>\n    <types>\n        <members>*</members>\n        <name>Flow</name>\n    </types>\n    <types>\n        <members>Contact-Contact Layout (Active)</members>\n        <name>Layout</name>\n    </types>\n    <types>\n        <members>Ops_Reports/</members>\n        <members>Ops_Reports/Daily_Summary</members>\n        <name>Report</name>\n    </types>\n    <types>\n        <members>samplePortal</members>\n        <name>UIBundle</name>\n    </types>\n    <version>68.0</version>\n</Package>\n"
+    },
+    {
+      "name": "from-manifest-with-source",
+      "sourceApiVersion": "68.0",
+      "members": [
+        {
+          "typeId": "apexclass",
+          "typeName": "ApexClass",
+          "fullName": "AccountService",
+          "isSource": true
+        },
+        {
+          "typeId": "customfield",
+          "typeName": "CustomField",
+          "fullName": "Invoice__c.Amount__c",
+          "isSource": true
+        },
+        {
+          "typeId": "customlabel",
+          "typeName": "CustomLabel",
+          "fullName": "Alpha_Banner",
+          "isSource": true
+        },
+        {
+          "typeId": "emailfolder",
+          "typeName": "EmailFolder",
+          "fullName": "Sales_Templates",
+          "isSource": true
+        },
+        {
+          "typeId": "emailtemplate",
+          "typeName": "EmailTemplate",
+          "fullName": "Sales_Templates/Welcome_Email",
+          "isSource": true
+        },
+        {
+          "typeId": "flow",
+          "typeName": "Flow",
+          "fullName": "Order_Approval",
+          "isSource": true
+        },
+        {
+          "typeId": "layout",
+          "typeName": "Layout",
+          "fullName": "Contact-Contact Layout %28Active%29",
+          "isSource": true
+        },
+        {
+          "typeId": "report",
+          "typeName": "Report",
+          "fullName": "Ops_Reports/Daily_Summary",
+          "isSource": false
+        },
+        {
+          "typeId": "reportfolder",
+          "typeName": "ReportFolder",
+          "fullName": "Ops_Reports",
+          "isSource": false
+        },
+        {
+          "typeId": "uibundle",
+          "typeName": "UIBundle",
+          "fullName": "samplePortal",
+          "isSource": true
+        }
+      ],
+      "packageXml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Package xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <types>\n        <members>AccountService</members>\n        <name>ApexClass</name>\n    </types>\n    <types>\n        <members>Invoice__c.Amount__c</members>\n        <name>CustomField</name>\n    </types>\n    <types>\n        <members>Alpha_Banner</members>\n        <name>CustomLabel</name>\n    </types>\n    <types>\n        <members>Sales_Templates</members>\n        <members>Sales_Templates/Welcome_Email</members>\n        <name>EmailTemplate</name>\n    </types>\n    <types>\n        <members>Order_Approval</members>\n        <name>Flow</name>\n    </types>\n    <types>\n        <members>Contact-Contact Layout (Active)</members>\n        <name>Layout</name>\n    </types>\n    <types>\n        <members>Ops_Reports/</members>\n        <members>Ops_Reports/Daily_Summary</members>\n        <name>Report</name>\n    </types>\n    <types>\n        <members>samplePortal</members>\n        <name>UIBundle</name>\n    </types>\n    <version>68.0</version>\n</Package>\n"
+    },
+    {
+      "name": "destructive-changes",
+      "sourceApiVersion": "68.0",
+      "members": [
+        {
+          "typeId": "apexclass",
+          "typeName": "ApexClass",
+          "fullName": "AccountService",
+          "isSource": false
+        },
+        {
+          "typeId": "apexclass",
+          "typeName": "ApexClass",
+          "fullName": "LegacyHelper",
+          "isSource": false
+        },
+        {
+          "typeId": "flow",
+          "typeName": "Flow",
+          "fullName": "Old_Flow",
+          "isSource": false
+        }
+      ],
+      "packageXml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Package xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <types>\n        <members>AccountService</members>\n        <name>ApexClass</name>\n    </types>\n    <version>68.0</version>\n</Package>\n",
+      "destructivePreXml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Package xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <types>\n        <members>Old_Flow</members>\n        <name>Flow</name>\n    </types>\n    <version>68.0</version>\n</Package>\n",
+      "destructivePostXml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Package xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <types>\n        <members>LegacyHelper</members>\n        <name>ApexClass</name>\n    </types>\n    <version>68.0</version>\n</Package>\n"
+    }
+  ]
+}

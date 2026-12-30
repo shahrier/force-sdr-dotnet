@@ -21,5 +21,8 @@
     <None Include="..\..\parity\snapshots\resolve.json"
           Link="Snapshots\resolve.json"
           CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\parity\snapshots\collections.json"
+          Link="Snapshots\collections.json"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

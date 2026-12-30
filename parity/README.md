@@ -13,12 +13,13 @@ npm run all
 Individual scripts:
 - `npm run registry` — writes `parity/snapshots/registry.json`
 - `npm run resolve` — writes `parity/snapshots/resolve.json`
+- `npm run collections` — writes `parity/snapshots/collections.json`
 
 ## Verified Parity Areas
 
 - `RegistryAccess` metadata type resolution, aliases, child types, suffixes, folder content types, enrichment types, and `StandardValueSet` names (Layer 1 — implemented)
 - `MetadataResolver` / `SourceComponent` resolution across all 7 core adapters (including `.forceignore`, `UIBundle`, `StaticResource`, URL-escaped `Layout` names, Platform Event `__e` objects, child-only `CustomObject`, and `CustomLabel` filtering) (Layer 2 — implemented)
-- `package.xml` generation and parsing (planned)
+- `ComponentSet`, `ManifestResolver`, `PackageManifest` (`package.xml` and `destructiveChanges*.xml`) generation and parsing (Layer 3 — implemented)
 - Source Format <-> MDAPI conversion and zip structure (planned)
 
 See [../ARCHITECTURE.md](../ARCHITECTURE.md) for details.

@@ -24,10 +24,10 @@ force-sdr-dotnet/
 │   │   ├── EmbeddedRegistryData.cs
 │   │   └── Data/               # metadataRegistry.json, stdValueSetRegistry.json, LICENSE.txt
 │   ├── Resolve/                # Layer 2 (implemented): SourceComponent, ForceIgnore, MetadataResolver, 7 adapters
-│   ├── Collections/            # (planned) ComponentSet, package.xml read/write
+│   ├── Collections/            # Layer 3 (implemented): ComponentSet, PackageManifest, ManifestResolver
 │   ├── Convert/                # (planned) Source <-> MDAPI & ZIP transformers
 │   └── Client/                 # (planned) Metadata API SOAP client (HttpClient)
-├── src/ForceSdr.Cli/           # Standalone Native-AOT CLI (registry, resolve; manifest/convert/stdio planned)
+├── src/ForceSdr.Cli/           # Standalone Native-AOT CLI (registry, resolve, manifest; convert/stdio planned)
 ├── tests/ForceSdr.Tests/       # xUnit test suite
 └── parity/                     # Node SDR parity harness & snapshots
 ```
