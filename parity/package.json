@@ -1,0 +1,11 @@
+{
+  "name": "force-sdr-parity",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "registry": "node dump-registry.mjs"
+  },
+  "dependencies": {
+    "@salesforce/source-deploy-retrieve": "13.18.0"
+  }
+}

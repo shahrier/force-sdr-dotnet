@@ -1,0 +1,21 @@
+# .NET
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.userprefs
+*.cache
+TestResults/
+*.trx
+artifacts/
+
+# Node (SDR parity harness)
+parity/node_modules/
+parity/npm-debug.log*
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

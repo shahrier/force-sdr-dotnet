@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>ForceSdr</RootNamespace>
+    <AssemblyName>ForceSdr</AssemblyName>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Registry/Data/metadataRegistry.json"
+                      LogicalName="ForceSdr.Registry.Data.metadataRegistry.json" />
+    <EmbeddedResource Include="Registry/Data/stdValueSetRegistry.json"
+                      LogicalName="ForceSdr.Registry.Data.stdValueSetRegistry.json" />
+  </ItemGroup>
+</Project>

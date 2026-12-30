@@ -1,0 +1,81 @@
+# ForceSdr Architecture & Roadmap
+
+`ForceSdr` mirrors the 5-layer architecture of `@salesforce/source-deploy-retrieve@13.18.0`, adapted for idiomatic, Native-AOT-safe C#/.NET.
+
+- **Target framework:** `.NET 10 LTS` (`net10.0`), zero third-party runtime dependencies in `src/ForceSdr`.
+- **Salesforce API baseline:** `68.0` (Winter '27) as the caller-configurable default (no legacy `58.0` fallback).
+
+## Layer 1 — `Registry` (`src/ForceSdr/Registry`) — Implemented
+
+- Embeds Salesforce's open-source `metadataRegistry.json` and `stdValueSetRegistry.json` (Apache-2.0; provenance in `src/ForceSdr/Registry/Data/UPSTREAM.md`).
+- Implemented:
+  - `System.Text.Json` source-generated context (`RegistryJsonContext`) and immutable record models (`MetadataRegistry`, `MetadataType`, `MetadataStrategies`, `MetadataTypeChildren`, `MetadataEnrichment`, `StandardValueSetRegistry`) with `JsonUnmappedMemberHandling.Disallow`.
+  - `RegistryAccess` with 1:1 parity against upstream SDR (`GetTypeByName`, `TryGetTypeByName`, `GetTypeBySuffix`, `FindType`, `GetStrictFolderTypes`, `GetFolderContentTypes`, `GetAliasTypes`, `GetEnrichmentTypes`, `GetEnrichmentType`, `GetParentType`).
+  - `MissingMetadataTypeException` mirroring upstream `RegistryError`.
+  - Standard Value Set lookup (`StandardValueSetRegistry.Contains`).
+
+## Layer 2 — `Resolve` (`src/ForceSdr/Resolve`)
+
+- Resolves disk directories (and later zip entries) into `SourceComponent` graphs.
+- **Core types:** `SourceComponent`, `MetadataResolver`, `ForceIgnore` (`.forceignore` gitignore-style matching), `ITreeContainer` / virtual FS abstraction for fast unit testing.
+- **Core adapters (7 cover standard + bundle/UI metadata):**
+  1. `DefaultSourceAdapter` — single XML files (`Flow`, `PermissionSet`, `Layout`, `FlexiPage`, `CustomMetadata`, etc.).
+  2. `MatchingContentSourceAdapter` — source + `-meta.xml` pairs (`ApexClass`, `ApexTrigger`, `EmailTemplate`, etc.).
+  3. `BundleSourceAdapter` — multi-file bundles (`LightningComponentBundle`, `AuraDefinitionBundle`).
+  4. `MixedContentSourceAdapter` — file or directory content + `-meta.xml` (`StaticResource`).
+  5. `DecomposedSourceAdapter` — parent + child folders (`CustomObject`, `Workflow`, `SharingRules`, etc.).
+  6. `NonDecomposedSourceAdapter` — single XML containing multiple logical components (`CustomLabels` -> `CustomLabel`).
+  7. `UiBundleSourceAdapter` — `.uibundle-meta.xml` + `ui-bundle.json` (`outputDir`) + nested text/binary assets (`UIBundle`).
+- Optional later adapters: `DecomposedPermissionSet`, `DigitalExperience`.
+
+## Layer 3 — `Collections` (`src/ForceSdr/Collections`)
+
+- `ComponentSet` implementing set operations, source-path and manifest filtering, and lookup by `(Type, FullName)`.
+- `PackageManifest` (`package.xml`) reader/writer using `System.Xml.Linq` / `XmlReader` + `XmlWriter`.
+- `apiVersion` and `sourceApiVersion` support with `DefaultApiVersion = "68.0"` (caller-configurable via `ApiVersion` / `SourceApiVersion`, `package.xml`, or `sfdx-project.json`; no legacy `58.0` fallback).
+- Version-gated rules matching upstream SDR `13.18.0`: `RunRelevantTests` requires `>= 66.0`, `ComputeApp` bumps manifest `<version>` to at least `68.0`, and JWT-based SOAP Metadata API calls require `>= 68.0`.
+
+## Layer 4 — `Convert` (`src/ForceSdr/Convert`)
+
+- Bidirectional Source Format <-> Metadata API (MDAPI) conversion writing either to disk or directly into a `System.IO.Compression.ZipArchive`.
+- **Core transformers:**
+  1. `DefaultMetadataTransformer`
+  2. `DecomposedMetadataTransformer` (`CustomObject` decomposition & recomposition)
+  3. `NonDecomposedMetadataTransformer` (`CustomLabels` splitting & merging)
+  4. `StaticResourceMetadataTransformer` (folder <-> zip archive handling)
+  5. `UiBundleMetadataTransformer`
+- **Performance focus:** stream XML via `XmlReader`/`XmlWriter` where possible, minimize heap allocations, and keep memory usage predictable on large orgs.
+
+## Layer 5 — `Client` (`src/ForceSdr/Client`)
+
+- Minimal Metadata API SOAP client over `System.Net.Http.HttpClient`:
+  - `listMetadata`
+  - `retrieve` / `checkRetrieveStatus`
+  - `deploy` / `checkDeployStatus` / `cancelDeploy`
+- Idiomatic .NET contracts: `async`/`await`, `CancellationToken`, `IProgress<T>`, and typed diagnostic/result records.
+- Auth tokens are passed in via an interface/delegate so `ForceSdr` stays decoupled from OAuth / `sf` CLI token storage.
+
+## Companion Binary — `ForceSdr.Cli` (`src/ForceSdr.Cli`) — Planned
+
+- Thin shell over `ForceSdr` compiled with `<PublishAot>true</PublishAot>` into a standalone `force-sdr` executable (`osx-arm64`, `osx-x64`, `win-x64`, `linux-x64`) with zero `.NET` runtime requirement and minimal supply-chain blast radius.
+- **One-shot CLI mode (`--json` output):** `registry`, `resolve`, `manifest`, and `convert` subcommands, growing one command per milestone.
+- **Persistent stdio mode (`force-sdr stdio`):** newline-delimited JSON-RPC over stdin/stdout so Node/Electron apps, editors, and CI tools can reuse one long-lived sidecar process without port conflicts, firewall prompts, or bundling Node's SDR dependency tree.
+- Continuous Native-AOT publish verification at every milestone catches trim/AOT issues early.
+
+## SDR Parity Test Harness (`parity/`)
+
+To guarantee parity with official Salesforce behavior without guessing edge cases:
+
+1. Maintain small, deterministic SFDX and MDAPI fixture trees covering all core adapters and transformers (single XML, Apex, LWC/Aura, `StaticResource` binary/zip folder, `UIBundle`, decomposed `CustomObject` including Platform Event `__e` objects, URL-escaped `Layout` filenames, `CustomLabels`, `.forceignore`).
+2. Run each fixture through:
+   - Official Node `@salesforce/source-deploy-retrieve` (via scripts in `parity/`), emitting normalized JSON snapshots (resolved component IDs, file lists, `package.xml`, canonicalized XML/zip entries).
+   - `ForceSdr` in `tests/ForceSdr.Tests/`.
+3. Assert identical output across both implementations.
+
+## Milestones
+
+- **Milestone 1 (Done):** `.NET 10` setup, Layer 1 (`RegistryJsonContext`, models, `RegistryAccess`), and `parity/dump-registry.mjs` -> `parity/snapshots/registry.json` verified 1:1 in `RegistryParityTests`.
+- **Milestone 2 (Next):** Layer 2 (`Resolve`) with fixture-based parity tests covering all 7 core adapters (including `UIBundle`, `StaticResource`, URL-escaped `Layout` names, and Platform Event `__e` objects), plus `src/ForceSdr.Cli` (`registry` + `resolve` commands, Native-AOT publish check).
+- **Milestone 3:** Layer 3 (`Collections` / `ComponentSet` + `PackageManifest` with API `68.0` baseline) + `force-sdr manifest`.
+- **Milestone 4:** Layer 4 (`Convert` / Source <-> MDAPI + ZIP) + `force-sdr convert` and `force-sdr stdio` JSON-RPC sidecar mode.
+- **Milestone 5:** Layer 5 (`Client` / Metadata API SOAP client).
