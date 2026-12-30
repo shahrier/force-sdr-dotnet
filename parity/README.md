@@ -7,15 +7,17 @@ This directory runs fixtures and registry lookups through the official `@salesfo
 ```sh
 cd parity
 npm install
-npm run registry
+npm run all
 ```
 
-`npm run registry` writes `parity/snapshots/registry.json`.
+Individual scripts:
+- `npm run registry` — writes `parity/snapshots/registry.json`
+- `npm run resolve` — writes `parity/snapshots/resolve.json`
 
 ## Verified Parity Areas
 
 - `RegistryAccess` metadata type resolution, aliases, child types, suffixes, folder content types, enrichment types, and `StandardValueSet` names (Layer 1 — implemented)
-- `ComponentSet` / `SourceComponent` resolution (including `.forceignore`, `UIBundle`, `StaticResource`, URL-escaped `Layout` names, and Platform Event `__e` objects) (planned)
+- `MetadataResolver` / `SourceComponent` resolution across all 7 core adapters (including `.forceignore`, `UIBundle`, `StaticResource`, URL-escaped `Layout` names, Platform Event `__e` objects, child-only `CustomObject`, and `CustomLabel` filtering) (Layer 2 — implemented)
 - `package.xml` generation and parsing (planned)
 - Source Format <-> MDAPI conversion and zip structure (planned)
 

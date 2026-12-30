@@ -23,21 +23,21 @@ force-sdr-dotnet/
 │   ├── Registry/               # Layer 1 (implemented): models, RegistryJsonContext, RegistryAccess
 │   │   ├── EmbeddedRegistryData.cs
 │   │   └── Data/               # metadataRegistry.json, stdValueSetRegistry.json, LICENSE.txt
-│   ├── Resolve/                # (planned) SourceComponent, .forceignore, source adapters
+│   ├── Resolve/                # Layer 2 (implemented): SourceComponent, ForceIgnore, MetadataResolver, 7 adapters
 │   ├── Collections/            # (planned) ComponentSet, package.xml read/write
 │   ├── Convert/                # (planned) Source <-> MDAPI & ZIP transformers
 │   └── Client/                 # (planned) Metadata API SOAP client (HttpClient)
-├── src/ForceSdr.Cli/           # (planned) Standalone Native-AOT CLI & stdio JSON-RPC sidecar
+├── src/ForceSdr.Cli/           # Standalone Native-AOT CLI (registry, resolve; manifest/convert/stdio planned)
 ├── tests/ForceSdr.Tests/       # xUnit test suite
 └── parity/                     # Node SDR parity harness & snapshots
 ```
 
 ## Prerequisites
 
-Install the **.NET 10 SDK** (or update `<TargetFramework>` in `Directory.Build.props` to match an installed SDK):
+Install the **.NET 10 SDK** from https://dotnet.microsoft.com/download/dotnet/10.0 (or via Homebrew cask for Microsoft's official macOS `.pkg`, which produces portable Native-AOT binaries):
 
 ```sh
-brew install --cask dotnet-sdk
+brew install --cask dotnet-sdk@10
 dotnet --list-sdks
 ```
 

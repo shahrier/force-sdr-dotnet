@@ -14,7 +14,7 @@
   - `MissingMetadataTypeException` mirroring upstream `RegistryError`.
   - Standard Value Set lookup (`StandardValueSetRegistry.Contains`).
 
-## Layer 2 — `Resolve` (`src/ForceSdr/Resolve`)
+## Layer 2 — `Resolve` (`src/ForceSdr/Resolve`) — Implemented
 
 - Resolves disk directories (and later zip entries) into `SourceComponent` graphs.
 - **Core types:** `SourceComponent`, `MetadataResolver`, `ForceIgnore` (`.forceignore` gitignore-style matching), `ITreeContainer` / virtual FS abstraction for fast unit testing.
@@ -55,10 +55,10 @@
 - Idiomatic .NET contracts: `async`/`await`, `CancellationToken`, `IProgress<T>`, and typed diagnostic/result records.
 - Auth tokens are passed in via an interface/delegate so `ForceSdr` stays decoupled from OAuth / `sf` CLI token storage.
 
-## Companion Binary — `ForceSdr.Cli` (`src/ForceSdr.Cli`) — Planned
+## Companion Binary — `ForceSdr.Cli` (`src/ForceSdr.Cli`)
 
 - Thin shell over `ForceSdr` compiled with `<PublishAot>true</PublishAot>` into a standalone `force-sdr` executable (`osx-arm64`, `osx-x64`, `win-x64`, `linux-x64`) with zero `.NET` runtime requirement and minimal supply-chain blast radius.
-- **One-shot CLI mode (`--json` output):** `registry`, `resolve`, `manifest`, and `convert` subcommands, growing one command per milestone.
+- **One-shot CLI mode (`--json` output):** `registry` and `resolve` implemented; `manifest` and `convert` planned (growing one command per milestone).
 - **Persistent stdio mode (`force-sdr stdio`):** newline-delimited JSON-RPC over stdin/stdout so Node/Electron apps, editors, and CI tools can reuse one long-lived sidecar process without port conflicts, firewall prompts, or bundling Node's SDR dependency tree.
 - Continuous Native-AOT publish verification at every milestone catches trim/AOT issues early.
 
@@ -75,7 +75,7 @@ To guarantee parity with official Salesforce behavior without guessing edge case
 ## Milestones
 
 - **Milestone 1 (Done):** `.NET 10` setup, Layer 1 (`RegistryJsonContext`, models, `RegistryAccess`), and `parity/dump-registry.mjs` -> `parity/snapshots/registry.json` verified 1:1 in `RegistryParityTests`.
-- **Milestone 2 (Next):** Layer 2 (`Resolve`) with fixture-based parity tests covering all 7 core adapters (including `UIBundle`, `StaticResource`, URL-escaped `Layout` names, and Platform Event `__e` objects), plus `src/ForceSdr.Cli` (`registry` + `resolve` commands, Native-AOT publish check).
-- **Milestone 3:** Layer 3 (`Collections` / `ComponentSet` + `PackageManifest` with API `68.0` baseline) + `force-sdr manifest`.
+- **Milestone 2 (Done):** Layer 2 (`Resolve`) with fixture-based parity tests covering all 7 core adapters (including `UIBundle`, `StaticResource`, URL-escaped `Layout` names, and Platform Event `__e` objects), plus `src/ForceSdr.Cli` (`registry` + `resolve` commands, portable Native-AOT binary).
+- **Milestone 3 (Next):** Layer 3 (`Collections` / `ComponentSet` + `PackageManifest` with API `68.0` baseline) + `force-sdr manifest`.
 - **Milestone 4:** Layer 4 (`Convert` / Source <-> MDAPI + ZIP) + `force-sdr convert` and `force-sdr stdio` JSON-RPC sidecar mode.
 - **Milestone 5:** Layer 5 (`Client` / Metadata API SOAP client).

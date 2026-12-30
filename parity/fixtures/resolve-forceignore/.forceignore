@@ -1,0 +1,4 @@
+**/IgnoredHelper.cls*
+**/ignored/
+force-app/main/default/flows/Skipped_Flow.flow-meta.xml
+!force-app/main/default/flows/Kept_Flow.flow-meta.xml

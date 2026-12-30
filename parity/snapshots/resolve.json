@@ -1,0 +1,479 @@
+{
+  "upstreamVersion": "13.18.0",
+  "cases": [
+    {
+      "name": "resolve-basic-all",
+      "fixture": "resolve-basic",
+      "target": ".",
+      "useFsForceIgnore": true,
+      "components": [
+        {
+          "typeId": "apexclass",
+          "typeName": "ApexClass",
+          "name": "AccountService",
+          "fullName": "AccountService",
+          "isAddressable": true,
+          "xml": "force-app/main/default/classes/AccountService.cls-meta.xml",
+          "content": "force-app/main/default/classes/AccountService.cls",
+          "parentFullName": null,
+          "walkContent": [
+            "force-app/main/default/classes/AccountService.cls"
+          ],
+          "children": []
+        },
+        {
+          "typeId": "apextrigger",
+          "typeName": "ApexTrigger",
+          "name": "AccountTrigger",
+          "fullName": "AccountTrigger",
+          "isAddressable": true,
+          "xml": "force-app/main/default/triggers/AccountTrigger.trigger-meta.xml",
+          "content": "force-app/main/default/triggers/AccountTrigger.trigger",
+          "parentFullName": null,
+          "walkContent": [
+            "force-app/main/default/triggers/AccountTrigger.trigger"
+          ],
+          "children": []
+        },
+        {
+          "typeId": "approvalprocess",
+          "typeName": "ApprovalProcess",
+          "name": "Account.Credit_Review",
+          "fullName": "Account.Credit_Review",
+          "isAddressable": true,
+          "xml": "force-app/main/default/approvalProcesses/Account.Credit_Review.approvalProcess-meta.xml",
+          "content": null,
+          "parentFullName": null,
+          "walkContent": [],
+          "children": []
+        },
+        {
+          "typeId": "auradefinitionbundle",
+          "typeName": "AuraDefinitionBundle",
+          "name": "statusBadge",
+          "fullName": "statusBadge",
+          "isAddressable": true,
+          "xml": "force-app/main/default/aura/statusBadge/statusBadge.cmp-meta.xml",
+          "content": "force-app/main/default/aura/statusBadge",
+          "parentFullName": null,
+          "walkContent": [
+            "force-app/main/default/aura/statusBadge/statusBadge.cmp"
+          ],
+          "children": []
+        },
+        {
+          "typeId": "customfield",
+          "typeName": "CustomField",
+          "name": "External_Ref__c",
+          "fullName": "Account.External_Ref__c",
+          "isAddressable": true,
+          "xml": "force-app/main/default/objects/Account/fields/External_Ref__c.field-meta.xml",
+          "content": null,
+          "parentFullName": "Account",
+          "walkContent": [],
+          "children": []
+        },
+        {
+          "typeId": "customlabels",
+          "typeName": "CustomLabels",
+          "name": "CustomLabels",
+          "fullName": "CustomLabels",
+          "isAddressable": true,
+          "xml": "force-app/main/default/labels/CustomLabels.labels-meta.xml",
+          "content": null,
+          "parentFullName": null,
+          "walkContent": [],
+          "children": [
+            {
+              "typeId": "customlabel",
+              "typeName": "CustomLabel",
+              "name": "Alpha_Banner",
+              "fullName": "Alpha_Banner",
+              "isAddressable": true,
+              "xml": "force-app/main/default/labels/CustomLabels.labels-meta.xml",
+              "content": null,
+              "parentFullName": "CustomLabels",
+              "walkContent": [],
+              "children": []
+            },
+            {
+              "typeId": "customlabel",
+              "typeName": "CustomLabel",
+              "name": "Beta_Notice",
+              "fullName": "Beta_Notice",
+              "isAddressable": true,
+              "xml": "force-app/main/default/labels/CustomLabels.labels-meta.xml",
+              "content": null,
+              "parentFullName": "CustomLabels",
+              "walkContent": [],
+              "children": []
+            }
+          ]
+        },
+        {
+          "typeId": "customobject",
+          "typeName": "CustomObject",
+          "name": "Invoice__c",
+          "fullName": "Invoice__c",
+          "isAddressable": true,
+          "xml": "force-app/main/default/objects/Invoice__c/Invoice__c.object-meta.xml",
+          "content": "force-app/main/default/objects/Invoice__c",
+          "parentFullName": null,
+          "walkContent": [
+            "force-app/main/default/objects/Invoice__c/fields/Amount__c.field-meta.xml",
+            "force-app/main/default/objects/Invoice__c/validationRules/Positive_Amount.validationRule-meta.xml"
+          ],
+          "children": [
+            {
+              "typeId": "customfield",
+              "typeName": "CustomField",
+              "name": "Amount__c",
+              "fullName": "Invoice__c.Amount__c",
+              "isAddressable": true,
+              "xml": "force-app/main/default/objects/Invoice__c/fields/Amount__c.field-meta.xml",
+              "content": null,
+              "parentFullName": "Invoice__c",
+              "walkContent": [],
+              "children": []
+            },
+            {
+              "typeId": "validationrule",
+              "typeName": "ValidationRule",
+              "name": "Positive_Amount",
+              "fullName": "Invoice__c.Positive_Amount",
+              "isAddressable": true,
+              "xml": "force-app/main/default/objects/Invoice__c/validationRules/Positive_Amount.validationRule-meta.xml",
+              "content": null,
+              "parentFullName": "Invoice__c",
+              "walkContent": [],
+              "children": []
+            }
+          ]
+        },
+        {
+          "typeId": "customobject",
+          "typeName": "CustomObject",
+          "name": "Order_Event__e",
+          "fullName": "Order_Event__e",
+          "isAddressable": true,
+          "xml": "force-app/main/default/objects/Order_Event__e/Order_Event__e.object-meta.xml",
+          "content": "force-app/main/default/objects/Order_Event__e",
+          "parentFullName": null,
+          "walkContent": [
+            "force-app/main/default/objects/Order_Event__e/fields/Order_Id__c.field-meta.xml"
+          ],
+          "children": [
+            {
+              "typeId": "customfield",
+              "typeName": "CustomField",
+              "name": "Order_Id__c",
+              "fullName": "Order_Event__e.Order_Id__c",
+              "isAddressable": true,
+              "xml": "force-app/main/default/objects/Order_Event__e/fields/Order_Id__c.field-meta.xml",
+              "content": null,
+              "parentFullName": "Order_Event__e",
+              "walkContent": [],
+              "children": []
+            }
+          ]
+        },
+        {
+          "typeId": "emailfolder",
+          "typeName": "EmailFolder",
+          "name": "Sales_Templates",
+          "fullName": "Sales_Templates",
+          "isAddressable": true,
+          "xml": "force-app/main/default/email/Sales_Templates-meta.xml",
+          "content": null,
+          "parentFullName": null,
+          "walkContent": [],
+          "children": []
+        },
+        {
+          "typeId": "emailtemplate",
+          "typeName": "EmailTemplate",
+          "name": "Sales_Templates/Welcome_Email",
+          "fullName": "Sales_Templates/Welcome_Email",
+          "isAddressable": true,
+          "xml": "force-app/main/default/email/Sales_Templates/Welcome_Email.email-meta.xml",
+          "content": "force-app/main/default/email/Sales_Templates/Welcome_Email.email",
+          "parentFullName": null,
+          "walkContent": [
+            "force-app/main/default/email/Sales_Templates/Welcome_Email.email"
+          ],
+          "children": []
+        },
+        {
+          "typeId": "flow",
+          "typeName": "Flow",
+          "name": "Order_Approval",
+          "fullName": "Order_Approval",
+          "isAddressable": true,
+          "xml": "force-app/main/default/flows/Order_Approval.flow-meta.xml",
+          "content": null,
+          "parentFullName": null,
+          "walkContent": [],
+          "children": []
+        },
+        {
+          "typeId": "layout",
+          "typeName": "Layout",
+          "name": "Contact-Contact Layout %28Active%29",
+          "fullName": "Contact-Contact Layout %28Active%29",
+          "isAddressable": true,
+          "xml": "force-app/main/default/layouts/Contact-Contact Layout %28Active%29.layout-meta.xml",
+          "content": null,
+          "parentFullName": null,
+          "walkContent": [],
+          "children": []
+        },
+        {
+          "typeId": "lightningcomponentbundle",
+          "typeName": "LightningComponentBundle",
+          "name": "orderCard",
+          "fullName": "orderCard",
+          "isAddressable": true,
+          "xml": "force-app/main/default/lwc/orderCard/orderCard.js-meta.xml",
+          "content": "force-app/main/default/lwc/orderCard",
+          "parentFullName": null,
+          "walkContent": [
+            "force-app/main/default/lwc/orderCard/orderCard.css",
+            "force-app/main/default/lwc/orderCard/orderCard.html",
+            "force-app/main/default/lwc/orderCard/orderCard.js"
+          ],
+          "children": []
+        },
+        {
+          "typeId": "lightningmessagechannel",
+          "typeName": "LightningMessageChannel",
+          "name": "OrderUpdated",
+          "fullName": "OrderUpdated",
+          "isAddressable": true,
+          "xml": "force-app/main/default/messageChannels/OrderUpdated.messageChannel-meta.xml",
+          "content": null,
+          "parentFullName": null,
+          "walkContent": [],
+          "children": []
+        },
+        {
+          "typeId": "permissionset",
+          "typeName": "PermissionSet",
+          "name": "Support_Agent",
+          "fullName": "Support_Agent",
+          "isAddressable": true,
+          "xml": "force-app/main/default/permissionsets/Support_Agent.permissionset-meta.xml",
+          "content": null,
+          "parentFullName": null,
+          "walkContent": [],
+          "children": []
+        },
+        {
+          "typeId": "queue",
+          "typeName": "Queue",
+          "name": "Tier1_Support",
+          "fullName": "Tier1_Support",
+          "isAddressable": true,
+          "xml": "force-app/main/default/queues/Tier1_Support.queue-meta.xml",
+          "content": null,
+          "parentFullName": null,
+          "walkContent": [],
+          "children": []
+        },
+        {
+          "typeId": "staticresource",
+          "typeName": "StaticResource",
+          "name": "appAssets",
+          "fullName": "appAssets",
+          "isAddressable": true,
+          "xml": "force-app/main/default/staticresources/appAssets.resource-meta.xml",
+          "content": "force-app/main/default/staticresources/appAssets",
+          "parentFullName": null,
+          "walkContent": [
+            "force-app/main/default/staticresources/appAssets/icons/check.svg",
+            "force-app/main/default/staticresources/appAssets/styles.css"
+          ],
+          "children": []
+        },
+        {
+          "typeId": "staticresource",
+          "typeName": "StaticResource",
+          "name": "brandLogo",
+          "fullName": "brandLogo",
+          "isAddressable": true,
+          "xml": "force-app/main/default/staticresources/brandLogo.resource-meta.xml",
+          "content": "force-app/main/default/staticresources/brandLogo.png",
+          "parentFullName": null,
+          "walkContent": [
+            "force-app/main/default/staticresources/brandLogo.png"
+          ],
+          "children": []
+        },
+        {
+          "typeId": "uibundle",
+          "typeName": "UIBundle",
+          "name": "samplePortal",
+          "fullName": "samplePortal",
+          "isAddressable": true,
+          "xml": "force-app/main/default/uiBundles/samplePortal/samplePortal.uibundle-meta.xml",
+          "content": "force-app/main/default/uiBundles/samplePortal",
+          "parentFullName": null,
+          "walkContent": [
+            "force-app/main/default/uiBundles/samplePortal/dist/assets/app.js",
+            "force-app/main/default/uiBundles/samplePortal/dist/index.html",
+            "force-app/main/default/uiBundles/samplePortal/ui-bundle.json"
+          ],
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "resolve-forceignore-all",
+      "fixture": "resolve-forceignore",
+      "target": ".",
+      "useFsForceIgnore": true,
+      "components": [
+        {
+          "typeId": "apexclass",
+          "typeName": "ApexClass",
+          "name": "ActiveHelper",
+          "fullName": "ActiveHelper",
+          "isAddressable": true,
+          "xml": "force-app/main/default/classes/ActiveHelper.cls-meta.xml",
+          "content": "force-app/main/default/classes/ActiveHelper.cls",
+          "parentFullName": null,
+          "walkContent": [
+            "force-app/main/default/classes/ActiveHelper.cls"
+          ],
+          "children": []
+        },
+        {
+          "typeId": "flow",
+          "typeName": "Flow",
+          "name": "Kept_Flow",
+          "fullName": "Kept_Flow",
+          "isAddressable": true,
+          "xml": "force-app/main/default/flows/Kept_Flow.flow-meta.xml",
+          "content": null,
+          "parentFullName": null,
+          "walkContent": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "single-apex-class",
+      "fixture": "resolve-basic",
+      "target": "force-app/main/default/classes/AccountService.cls",
+      "useFsForceIgnore": true,
+      "components": [
+        {
+          "typeId": "apexclass",
+          "typeName": "ApexClass",
+          "name": "AccountService",
+          "fullName": "AccountService",
+          "isAddressable": true,
+          "xml": "force-app/main/default/classes/AccountService.cls-meta.xml",
+          "content": "force-app/main/default/classes/AccountService.cls",
+          "parentFullName": null,
+          "walkContent": [
+            "force-app/main/default/classes/AccountService.cls"
+          ],
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "single-decomposed-field",
+      "fixture": "resolve-basic",
+      "target": "force-app/main/default/objects/Invoice__c/fields/Amount__c.field-meta.xml",
+      "useFsForceIgnore": true,
+      "components": [
+        {
+          "typeId": "customfield",
+          "typeName": "CustomField",
+          "name": "Amount__c",
+          "fullName": "Invoice__c.Amount__c",
+          "isAddressable": true,
+          "xml": "force-app/main/default/objects/Invoice__c/fields/Amount__c.field-meta.xml",
+          "content": null,
+          "parentFullName": "Invoice__c",
+          "walkContent": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "single-uibundle-dir",
+      "fixture": "resolve-basic",
+      "target": "force-app/main/default/uiBundles/samplePortal",
+      "useFsForceIgnore": true,
+      "components": [
+        {
+          "typeId": "uibundle",
+          "typeName": "UIBundle",
+          "name": "samplePortal",
+          "fullName": "samplePortal",
+          "isAddressable": true,
+          "xml": "force-app/main/default/uiBundles/samplePortal/samplePortal.uibundle-meta.xml",
+          "content": "force-app/main/default/uiBundles/samplePortal",
+          "parentFullName": null,
+          "walkContent": [
+            "force-app/main/default/uiBundles/samplePortal/dist/assets/app.js",
+            "force-app/main/default/uiBundles/samplePortal/dist/index.html",
+            "force-app/main/default/uiBundles/samplePortal/ui-bundle.json"
+          ],
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "single-staticresource-nested-file",
+      "fixture": "resolve-basic",
+      "target": "force-app/main/default/staticresources/appAssets/icons/check.svg",
+      "useFsForceIgnore": true,
+      "components": [
+        {
+          "typeId": "staticresource",
+          "typeName": "StaticResource",
+          "name": "appAssets",
+          "fullName": "appAssets",
+          "isAddressable": true,
+          "xml": "force-app/main/default/staticresources/appAssets.resource-meta.xml",
+          "content": "force-app/main/default/staticresources/appAssets",
+          "parentFullName": null,
+          "walkContent": [
+            "force-app/main/default/staticresources/appAssets/icons/check.svg",
+            "force-app/main/default/staticresources/appAssets/styles.css"
+          ],
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "filter-custom-label-alpha",
+      "fixture": "resolve-basic",
+      "target": ".",
+      "useFsForceIgnore": true,
+      "components": [
+        {
+          "typeId": "customlabel",
+          "typeName": "CustomLabel",
+          "name": "Alpha_Banner",
+          "fullName": "Alpha_Banner",
+          "isAddressable": true,
+          "xml": "force-app/main/default/labels/CustomLabels.labels-meta.xml",
+          "content": null,
+          "parentFullName": "CustomLabels",
+          "walkContent": [],
+          "children": []
+        }
+      ],
+      "filter": [
+        {
+          "type": "CustomLabel",
+          "fullName": "Alpha_Banner"
+        }
+      ]
+    }
+  ]
+}

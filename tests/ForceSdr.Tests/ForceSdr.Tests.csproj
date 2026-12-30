@@ -18,5 +18,8 @@
     <None Include="..\..\parity\snapshots\registry.json"
           Link="Snapshots\registry.json"
           CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\parity\snapshots\resolve.json"
+          Link="Snapshots\resolve.json"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

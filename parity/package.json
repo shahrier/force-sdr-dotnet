@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "registry": "node dump-registry.mjs"
+    "registry": "node dump-registry.mjs",
+    "resolve": "node dump-resolve.mjs",
+    "all": "npm run registry && npm run resolve"
   },
   "dependencies": {
     "@salesforce/source-deploy-retrieve": "13.18.0"
