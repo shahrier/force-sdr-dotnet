@@ -26,7 +26,7 @@ force-sdr-dotnet/
 │   ├── Resolve/                # Layer 2 (implemented): SourceComponent, ForceIgnore, MetadataResolver, 7 adapters
 │   ├── Collections/            # Layer 3 (implemented): ComponentSet, PackageManifest, ManifestResolver
 │   ├── Convert/                # Layer 4 (implemented): MetadataConverter, 6 core transformers, ZIP/dir output
-│   └── Client/                 # (planned) Metadata API SOAP client (HttpClient)
+│   └── Client/                 # Layer 5 (implemented): minimal Metadata API SOAP client (HttpClient)
 ├── src/ForceSdr.Cli/           # Standalone Native-AOT CLI (registry, resolve, manifest, convert, stdio)
 ├── tests/ForceSdr.Tests/       # xUnit test suite
 └── parity/                     # Node SDR parity harness & snapshots

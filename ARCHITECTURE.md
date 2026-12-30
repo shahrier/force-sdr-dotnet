@@ -47,14 +47,15 @@
   6. `ProfileMetadataTransformer` (`Profile` single-fragment preservation & multi-fragment merging with singleton conflict detection)
 - DTD-prohibited `XmlReader`/`XmlWriter` + `XDocument` XML serialization (`MetadataXmlSerializer`) with path-traversal containment checks.
 
-## Layer 5 — `Client` (`src/ForceSdr/Client`)
+## Layer 5 — `Client` (`src/ForceSdr/Client`) — Implemented
 
-- Minimal Metadata API SOAP client over `System.Net.Http.HttpClient`:
-  - `listMetadata`
-  - `retrieve` / `checkRetrieveStatus`
-  - `deploy` / `checkDeployStatus` / `cancelDeploy`
-- Idiomatic .NET contracts: `async`/`await`, `CancellationToken`, `IProgress<T>`, and typed diagnostic/result records.
-- Auth tokens are passed in via an interface/delegate so `ForceSdr` stays decoupled from OAuth / `sf` CLI token storage.
+- Minimal Metadata API SOAP 1.1 client over `System.Net.Http.HttpClient` with DTD-prohibited `XmlReader` parsing and zero third-party dependencies:
+  - `ListMetadataAsync` (auto-batches into Salesforce's 3-query-per-call limit)
+  - `StartRetrieveAsync` / `CheckRetrieveStatusAsync` / `RetrieveAsync` / `RetrieveToDirectoryAsync` (safe ZIP extraction & MDAPI → Source conversion)
+  - `StartDeployAsync` / `CheckDeployStatusAsync` / `CancelDeployAsync` / `DeployRecentValidationAsync` / `DeployAsync` (full `DeployDetails`, `RunTestResult`, and `DeployDiagnosticParser`)
+- Idiomatic .NET contracts: `async`/`await`, `CancellationToken`, `IProgress<T>`, transient retry backoff, token redaction in errors, and typed diagnostic/result records.
+- Version-gated rules matching upstream SDR `13.18.0`: `RunRelevantTests >= 66.0` and JWT SOAP access tokens `>= 68.0`.
+- Auth tokens are passed in via `IMetadataConnection` / `StaticMetadataConnection` (string or delegate) so `ForceSdr` stays decoupled from OAuth / `sf` CLI token storage.
 
 ## Companion Binary — `ForceSdr.Cli` (`src/ForceSdr.Cli`)
 
@@ -79,4 +80,4 @@ To guarantee parity with official Salesforce behavior without guessing edge case
 - **Milestone 2 (Done):** Layer 2 (`Resolve`) with fixture-based parity tests covering all 7 core adapters (including `UIBundle`, `StaticResource`, URL-escaped `Layout` names, and Platform Event `__e` objects), plus `src/ForceSdr.Cli` (`registry` + `resolve` commands, portable Native-AOT binary).
 - **Milestone 3 (Done):** Layer 3 (`Collections` / `ComponentSet` + `PackageManifest` + `ManifestResolver` with API `68.0` baseline) + `force-sdr manifest` (`generate` / `parse`), verified 1:1 in `CollectionsParityTests`.
 - **Milestone 4 (Done):** Layer 4 (`Convert` / Source <-> MDAPI + ZIP + 6 core transformers) + `force-sdr convert` and `force-sdr stdio` JSON-RPC sidecar mode, verified 1:1 in `ConvertParityTests`.
-- **Milestone 5 (Next):** Layer 5 (`Client` / Metadata API SOAP client).
+- **Milestone 5 (Done):** Layer 5 (`Client` / minimal Metadata API SOAP client over `HttpClient`, unit-tested with mock HTTP + version-gated guards for `RunRelevantTests >= 66.0` and JWT SOAP `>= 68.0`).
