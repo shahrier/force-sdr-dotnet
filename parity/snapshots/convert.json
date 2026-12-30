@@ -1,0 +1,549 @@
+{
+  "upstreamVersion": "13.18.0",
+  "cases": [
+    {
+      "name": "source-to-mdapi-zip-basic",
+      "format": "metadata",
+      "entries": [
+        {
+          "path": "approvalProcesses/Account.Credit_Review.approvalProcess",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApprovalProcess xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <active>true</active>\n    <label>Credit Review</label>\n</ApprovalProcess>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "aura/statusBadge/statusBadge.cmp",
+          "kind": "text",
+          "sha256": "059a1f145388934ea3fb352c78e80cea46219d257eb45ad15f1016f739aa5d4a",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "aura/statusBadge/statusBadge.cmp-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<AuraDefinitionBundle xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>68.0</apiVersion>\n    <description>Status Badge</description>\n</AuraDefinitionBundle>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "classes/AccountService.cls",
+          "kind": "text",
+          "sha256": "d5042dd4fc4d2b9093e2f74b947ace4d9c6f4587bb7704b9037cd30a1f0d128d",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "classes/AccountService.cls-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>68.0</apiVersion>\n    <status>Active</status>\n</ApexClass>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "email/Sales_Templates-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<EmailFolder xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <accessType>Public</accessType>\n    <name>Sales Templates</name>\n</EmailFolder>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "email/Sales_Templates/Welcome_Email.email",
+          "kind": "text",
+          "sha256": "6e5f4f50ba5543098f6b2e7307b741f7c3bb42a05dd748308b1b218a7e8de8c1",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "email/Sales_Templates/Welcome_Email.email-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<EmailTemplate xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <available>true</available>\n    <encodingKey>UTF-8</encodingKey>\n    <name>Welcome Email</name>\n    <style>none</style>\n    <type>text</type>\n</EmailTemplate>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "flows/Order_Approval.flow",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Flow xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>68.0</apiVersion>\n    <label>Order Approval</label>\n</Flow>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "labels/CustomLabels.labels",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomLabels xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <labels>\n        <fullName>Alpha_Banner</fullName>\n        <language>en_US</language>\n        <protected>false</protected>\n        <shortDescription>Alpha Banner</shortDescription>\n        <value>Hello Alpha</value>\n    </labels>\n    <labels>\n        <fullName>Beta_Notice</fullName>\n        <language>en_US</language>\n        <protected>false</protected>\n        <shortDescription>Beta Notice</shortDescription>\n        <value>Hello Beta</value>\n    </labels>\n</CustomLabels>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "layouts/Contact-Contact Layout %28Active%29.layout",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Layout xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <showEmailCheckbox>false</showEmailCheckbox>\n</Layout>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "lwc/orderCard/orderCard.css",
+          "kind": "text",
+          "sha256": "70674394241531ed42f8e6d71c8b671784954d57e010f7ab22a17f69d953fc81",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "lwc/orderCard/orderCard.html",
+          "kind": "text",
+          "sha256": "ccf73ea5b22790598e249b2e652d2d2afdae35387852c30630007ae4d12143d3",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "lwc/orderCard/orderCard.js",
+          "kind": "text",
+          "sha256": "f73318534dd0b9530efdac45a269ce75b4cea9ef59d9a4d1b9568df936b091f3",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "lwc/orderCard/orderCard.js-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<LightningComponentBundle xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>68.0</apiVersion>\n    <isExposed>false</isExposed>\n</LightningComponentBundle>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "messageChannels/OrderUpdated.messageChannel",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<LightningMessageChannel xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <isExposed>true</isExposed>\n    <masterLabel>Order Updated</masterLabel>\n</LightningMessageChannel>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "objects/Account.object",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomObject xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <fields>\n        <fullName>External_Ref__c</fullName>\n        <label>External Ref</label>\n        <length>40</length>\n        <type>Text</type>\n    </fields>\n</CustomObject>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "objects/Invoice__c.object",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomObject xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <deploymentStatus>Deployed</deploymentStatus>\n    <label>Invoice</label>\n    <pluralLabel>Invoices</pluralLabel>\n    <sharingModel>ReadWrite</sharingModel>\n    <fields>\n        <fullName>Amount__c</fullName>\n        <label>Amount</label>\n        <precision>18</precision>\n        <scale>2</scale>\n        <type>Currency</type>\n    </fields>\n    <validationRules>\n        <fullName>Positive_Amount</fullName>\n        <active>true</active>\n        <errorConditionFormula>Amount__c &lt; 0</errorConditionFormula>\n        <errorMessage>Amount must be positive.</errorMessage>\n    </validationRules>\n</CustomObject>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "objects/Order_Event__e.object",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomObject xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <deploymentStatus>Deployed</deploymentStatus>\n    <eventType>HighVolume</eventType>\n    <label>Order Event</label>\n    <pluralLabel>Order Events</pluralLabel>\n    <publishBehavior>PublishAfterCommit</publishBehavior>\n    <fields>\n        <fullName>Order_Id__c</fullName>\n        <label>Order Id</label>\n        <length>18</length>\n        <type>Text</type>\n    </fields>\n</CustomObject>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "package.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Package xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <types>\n        <members>AccountService</members>\n        <name>ApexClass</name>\n    </types>\n    <types>\n        <members>AccountTrigger</members>\n        <name>ApexTrigger</name>\n    </types>\n    <types>\n        <members>Account.Credit_Review</members>\n        <name>ApprovalProcess</name>\n    </types>\n    <types>\n        <members>statusBadge</members>\n        <name>AuraDefinitionBundle</name>\n    </types>\n    <types>\n        <members>Account.External_Ref__c</members>\n        <members>Invoice__c.Amount__c</members>\n        <members>Order_Event__e.Order_Id__c</members>\n        <name>CustomField</name>\n    </types>\n    <types>\n        <members>Alpha_Banner</members>\n        <members>Beta_Notice</members>\n        <name>CustomLabel</name>\n    </types>\n    <types>\n        <members>CustomLabels</members>\n        <name>CustomLabels</name>\n    </types>\n    <types>\n        <members>Invoice__c</members>\n        <members>Order_Event__e</members>\n        <name>CustomObject</name>\n    </types>\n    <types>\n        <members>Sales_Templates</members>\n        <members>Sales_Templates/Welcome_Email</members>\n        <name>EmailTemplate</name>\n    </types>\n    <types>\n        <members>Order_Approval</members>\n        <name>Flow</name>\n    </types>\n    <types>\n        <members>Contact-Contact Layout %28Active%29</members>\n        <name>Layout</name>\n    </types>\n    <types>\n        <members>orderCard</members>\n        <name>LightningComponentBundle</name>\n    </types>\n    <types>\n        <members>OrderUpdated</members>\n        <name>LightningMessageChannel</name>\n    </types>\n    <types>\n        <members>Support_Agent</members>\n        <name>PermissionSet</name>\n    </types>\n    <types>\n        <members>Tier1_Support</members>\n        <name>Queue</name>\n    </types>\n    <types>\n        <members>appAssets</members>\n        <members>brandLogo</members>\n        <name>StaticResource</name>\n    </types>\n    <types>\n        <members>samplePortal</members>\n        <name>UIBundle</name>\n    </types>\n    <types>\n        <members>Invoice__c.Positive_Amount</members>\n        <name>ValidationRule</name>\n    </types>\n    <version>68.0</version>\n</Package>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "permissionsets/Support_Agent.permissionset",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<PermissionSet xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <label>Support Agent</label>\n</PermissionSet>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "queues/Tier1_Support.queue",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Queue xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <name>Tier1 Support</name>\n</Queue>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "staticresources/appAssets.resource",
+          "kind": "zip",
+          "sha256": null,
+          "content": null,
+          "innerZipEntries": [
+            {
+              "path": "icons/check.svg",
+              "sha256": "7b3bba3ed45b3afc89d0fd38e5076b1158d7747369a8517ed2b561eb4c19b077"
+            },
+            {
+              "path": "styles.css",
+              "sha256": "eac0e790573fb6424e6008c9f3a1bdf262add6bb2460a001bb89549fb1ddf482"
+            }
+          ]
+        },
+        {
+          "path": "staticresources/appAssets.resource-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<StaticResource xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <cacheControl>Public</cacheControl>\n    <contentType>application/zip</contentType>\n</StaticResource>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "staticresources/brandLogo.resource",
+          "kind": "binary",
+          "sha256": "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "staticresources/brandLogo.resource-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<StaticResource xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <cacheControl>Public</cacheControl>\n    <contentType>image/png</contentType>\n</StaticResource>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "triggers/AccountTrigger.trigger",
+          "kind": "text",
+          "sha256": "e18dbed4bfc79cf19e0d634f92fc5f7b5e8d10f9f075acb4546ce757a99ccc67",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "triggers/AccountTrigger.trigger-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexTrigger xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>68.0</apiVersion>\n    <status>Active</status>\n</ApexTrigger>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "uiBundles/samplePortal/dist/assets/app.js",
+          "kind": "text",
+          "sha256": "715ea19e0569c8e5939498e1ea8e905dce620033fd4b320efddad07e6170155a",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "uiBundles/samplePortal/dist/index.html",
+          "kind": "text",
+          "sha256": "e8fcc6b8303e7163dc07e611c0f1069a458ceee9f1d58597e20348359ccee0a4",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "uiBundles/samplePortal/samplePortal.uibundle-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<UIBundle xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <masterLabel>Sample Portal</masterLabel>\n</UIBundle>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "uiBundles/samplePortal/ui-bundle.json",
+          "kind": "text",
+          "sha256": "dff3d19b26675c988eb35c1e5f7ccec5cb39e9f6550525827e7f33de38cc4b75",
+          "content": null,
+          "innerZipEntries": []
+        }
+      ]
+    },
+    {
+      "name": "source-to-mdapi-custom-label-slice",
+      "format": "metadata",
+      "entries": [
+        {
+          "path": "labels/CustomLabels.labels",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomLabels xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <labels>\n        <fullName>Alpha_Banner</fullName>\n        <language>en_US</language>\n        <protected>false</protected>\n        <shortDescription>Alpha Banner</shortDescription>\n        <value>Hello Alpha</value>\n    </labels>\n</CustomLabels>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "package.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Package xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <types>\n        <members>Alpha_Banner</members>\n        <name>CustomLabel</name>\n    </types>\n    <version>68.0</version>\n</Package>\n",
+          "innerZipEntries": []
+        }
+      ]
+    },
+    {
+      "name": "source-to-mdapi-field-slice",
+      "format": "metadata",
+      "entries": [
+        {
+          "path": "objects/Account.object",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomObject xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <fields>\n        <fullName>External_Ref__c</fullName>\n        <label>External Ref</label>\n        <length>40</length>\n        <type>Text</type>\n    </fields>\n</CustomObject>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "objects/Invoice__c.object",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomObject xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <deploymentStatus>Deployed</deploymentStatus>\n    <label>Invoice</label>\n    <pluralLabel>Invoices</pluralLabel>\n    <sharingModel>ReadWrite</sharingModel>\n    <fields>\n        <fullName>Amount__c</fullName>\n        <label>Amount</label>\n        <precision>18</precision>\n        <scale>2</scale>\n        <type>Currency</type>\n    </fields>\n</CustomObject>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "package.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Package xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <types>\n        <members>Account.External_Ref__c</members>\n        <members>Invoice__c.Amount__c</members>\n        <name>CustomField</name>\n    </types>\n    <version>68.0</version>\n</Package>\n",
+          "innerZipEntries": []
+        }
+      ]
+    },
+    {
+      "name": "mdapi-to-source-roundtrip",
+      "format": "source",
+      "entries": [
+        {
+          "path": "main/default/approvalProcesses/Account.Credit_Review.approvalProcess-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApprovalProcess xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <active>true</active>\n    <label>Credit Review</label>\n</ApprovalProcess>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/aura/statusBadge/statusBadge.cmp",
+          "kind": "binary",
+          "sha256": "059a1f145388934ea3fb352c78e80cea46219d257eb45ad15f1016f739aa5d4a",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/aura/statusBadge/statusBadge.cmp-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<AuraDefinitionBundle xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>68.0</apiVersion>\n    <description>Status Badge</description>\n</AuraDefinitionBundle>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/classes/AccountService.cls",
+          "kind": "binary",
+          "sha256": "d5042dd4fc4d2b9093e2f74b947ace4d9c6f4587bb7704b9037cd30a1f0d128d",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/classes/AccountService.cls-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>68.0</apiVersion>\n    <status>Active</status>\n</ApexClass>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/email/Sales_Templates.emailFolder-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<EmailFolder xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <accessType>Public</accessType>\n    <name>Sales Templates</name>\n</EmailFolder>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/email/Sales_Templates/Welcome_Email.email",
+          "kind": "binary",
+          "sha256": "6e5f4f50ba5543098f6b2e7307b741f7c3bb42a05dd748308b1b218a7e8de8c1",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/email/Sales_Templates/Welcome_Email.email-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<EmailTemplate xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <available>true</available>\n    <encodingKey>UTF-8</encodingKey>\n    <name>Welcome Email</name>\n    <style>none</style>\n    <type>text</type>\n</EmailTemplate>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/flows/Order_Approval.flow-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Flow xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>68.0</apiVersion>\n    <label>Order Approval</label>\n</Flow>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/labels/CustomLabels.labels-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomLabels xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <labels>\n        <fullName>Alpha_Banner</fullName>\n        <language>en_US</language>\n        <protected>false</protected>\n        <shortDescription>Alpha Banner</shortDescription>\n        <value>Hello Alpha</value>\n    </labels>\n    <labels>\n        <fullName>Beta_Notice</fullName>\n        <language>en_US</language>\n        <protected>false</protected>\n        <shortDescription>Beta Notice</shortDescription>\n        <value>Hello Beta</value>\n    </labels>\n</CustomLabels>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/layouts/Contact-Contact Layout %28Active%29.layout-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Layout xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <showEmailCheckbox>false</showEmailCheckbox>\n</Layout>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/lwc/orderCard/orderCard.css",
+          "kind": "binary",
+          "sha256": "70674394241531ed42f8e6d71c8b671784954d57e010f7ab22a17f69d953fc81",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/lwc/orderCard/orderCard.html",
+          "kind": "binary",
+          "sha256": "ccf73ea5b22790598e249b2e652d2d2afdae35387852c30630007ae4d12143d3",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/lwc/orderCard/orderCard.js",
+          "kind": "binary",
+          "sha256": "f73318534dd0b9530efdac45a269ce75b4cea9ef59d9a4d1b9568df936b091f3",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/lwc/orderCard/orderCard.js-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<LightningComponentBundle xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>68.0</apiVersion>\n    <isExposed>false</isExposed>\n</LightningComponentBundle>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/messageChannels/OrderUpdated.messageChannel-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<LightningMessageChannel xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <isExposed>true</isExposed>\n    <masterLabel>Order Updated</masterLabel>\n</LightningMessageChannel>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/objects/Account/Account.object-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomObject xmlns=\"http://soap.sforce.com/2006/04/metadata\"></CustomObject>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/objects/Account/fields/External_Ref__c.field-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomField xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <fullName>External_Ref__c</fullName>\n    <label>External Ref</label>\n    <length>40</length>\n    <type>Text</type>\n</CustomField>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/objects/Invoice__c/Invoice__c.object-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomObject xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <deploymentStatus>Deployed</deploymentStatus>\n    <label>Invoice</label>\n    <pluralLabel>Invoices</pluralLabel>\n    <sharingModel>ReadWrite</sharingModel>\n</CustomObject>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/objects/Invoice__c/fields/Amount__c.field-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomField xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <fullName>Amount__c</fullName>\n    <label>Amount</label>\n    <precision>18</precision>\n    <scale>2</scale>\n    <type>Currency</type>\n</CustomField>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/objects/Invoice__c/validationRules/Positive_Amount.validationRule-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ValidationRule xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <fullName>Positive_Amount</fullName>\n    <active>true</active>\n    <errorConditionFormula>Amount__c &lt; 0</errorConditionFormula>\n    <errorMessage>Amount must be positive.</errorMessage>\n</ValidationRule>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/objects/Order_Event__e/Order_Event__e.object-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomObject xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <deploymentStatus>Deployed</deploymentStatus>\n    <eventType>HighVolume</eventType>\n    <label>Order Event</label>\n    <pluralLabel>Order Events</pluralLabel>\n    <publishBehavior>PublishAfterCommit</publishBehavior>\n</CustomObject>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/objects/Order_Event__e/fields/Order_Id__c.field-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomField xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <fullName>Order_Id__c</fullName>\n    <label>Order Id</label>\n    <length>18</length>\n    <type>Text</type>\n</CustomField>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/permissionsets/Support_Agent.permissionset-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<PermissionSet xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <label>Support Agent</label>\n</PermissionSet>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/queues/Tier1_Support.queue-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Queue xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <name>Tier1 Support</name>\n</Queue>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/staticresources/appAssets.resource-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<StaticResource xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <cacheControl>Public</cacheControl>\n    <contentType>application/zip</contentType>\n</StaticResource>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/staticresources/appAssets/icons/check.svg",
+          "kind": "binary",
+          "sha256": "7b3bba3ed45b3afc89d0fd38e5076b1158d7747369a8517ed2b561eb4c19b077",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/staticresources/appAssets/styles.css",
+          "kind": "binary",
+          "sha256": "eac0e790573fb6424e6008c9f3a1bdf262add6bb2460a001bb89549fb1ddf482",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/staticresources/brandLogo.png",
+          "kind": "binary",
+          "sha256": "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/staticresources/brandLogo.resource-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<StaticResource xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <cacheControl>Public</cacheControl>\n    <contentType>image/png</contentType>\n</StaticResource>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/triggers/AccountTrigger.trigger",
+          "kind": "binary",
+          "sha256": "e18dbed4bfc79cf19e0d634f92fc5f7b5e8d10f9f075acb4546ce757a99ccc67",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/triggers/AccountTrigger.trigger-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexTrigger xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>68.0</apiVersion>\n    <status>Active</status>\n</ApexTrigger>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/uiBundles/samplePortal/dist/assets/app.js",
+          "kind": "binary",
+          "sha256": "715ea19e0569c8e5939498e1ea8e905dce620033fd4b320efddad07e6170155a",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/uiBundles/samplePortal/dist/index.html",
+          "kind": "binary",
+          "sha256": "e8fcc6b8303e7163dc07e611c0f1069a458ceee9f1d58597e20348359ccee0a4",
+          "content": null,
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/uiBundles/samplePortal/samplePortal.uibundle-meta.xml",
+          "kind": "xml",
+          "sha256": null,
+          "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<UIBundle xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <masterLabel>Sample Portal</masterLabel>\n</UIBundle>\n",
+          "innerZipEntries": []
+        },
+        {
+          "path": "main/default/uiBundles/samplePortal/ui-bundle.json",
+          "kind": "binary",
+          "sha256": "dff3d19b26675c988eb35c1e5f7ccec5cb39e9f6550525827e7f33de38cc4b75",
+          "content": null,
+          "innerZipEntries": []
+        }
+      ]
+    }
+  ]
+}

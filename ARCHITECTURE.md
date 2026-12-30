@@ -35,16 +35,17 @@
 - `apiVersion` and `sourceApiVersion` support with `DefaultApiVersion = "68.0"` (caller-configurable via `ApiVersion` / `SourceApiVersion`, `package.xml`, or `sfdx-project.json`; no legacy `58.0` fallback).
 - Version-gated rules matching upstream SDR `13.18.0`: `ComputeApp` bumps manifest `<version>` to at least `68.0` (with `RunRelevantTests >= 66.0` and JWT-based SOAP `>= 68.0` queued for Layer 5).
 
-## Layer 4 — `Convert` (`src/ForceSdr/Convert`)
+## Layer 4 — `Convert` (`src/ForceSdr/Convert`) — Implemented
 
-- Bidirectional Source Format <-> Metadata API (MDAPI) conversion writing either to disk or directly into a `System.IO.Compression.ZipArchive`.
-- **Core transformers:**
+- Bidirectional Source Format <-> Metadata API (MDAPI) conversion writing either to disk or directly into a `System.IO.Compression.ZipArchive` (or in-memory `ZipBuffer`).
+- **Implemented transformers (6):**
   1. `DefaultMetadataTransformer`
   2. `DecomposedMetadataTransformer` (`CustomObject` decomposition & recomposition)
   3. `NonDecomposedMetadataTransformer` (`CustomLabels` splitting & merging)
-  4. `StaticResourceMetadataTransformer` (folder <-> zip archive handling)
-  5. `UiBundleMetadataTransformer`
-- **Performance focus:** stream XML via `XmlReader`/`XmlWriter` where possible, minimize heap allocations, and keep memory usage predictable on large orgs.
+  4. `StaticResourceMetadataTransformer` (folder <-> zip archive handling with zip-slip guard)
+  5. `UiBundleMetadataTransformer` (`ui-bundle.json` and `mcp-resources.json` validation on metadata convert)
+  6. `ProfileMetadataTransformer` (`Profile` single-fragment preservation & multi-fragment merging with singleton conflict detection)
+- DTD-prohibited `XmlReader`/`XmlWriter` + `XDocument` XML serialization (`MetadataXmlSerializer`) with path-traversal containment checks.
 
 ## Layer 5 — `Client` (`src/ForceSdr/Client`)
 
@@ -58,8 +59,8 @@
 ## Companion Binary — `ForceSdr.Cli` (`src/ForceSdr.Cli`)
 
 - Thin shell over `ForceSdr` compiled with `<PublishAot>true</PublishAot>` into a standalone `force-sdr` executable (`osx-arm64`, `osx-x64`, `win-x64`, `linux-x64`) with zero `.NET` runtime requirement and minimal supply-chain blast radius.
-- **One-shot CLI mode (`--json` output):** `registry`, `resolve`, and `manifest` implemented; `convert` planned (growing one command per milestone).
-- **Persistent stdio mode (`force-sdr stdio`):** newline-delimited JSON-RPC over stdin/stdout so Node/Electron apps, editors, and CI tools can reuse one long-lived sidecar process without port conflicts, firewall prompts, or bundling Node's SDR dependency tree.
+- **One-shot CLI mode (`--json` output):** `registry`, `resolve`, `manifest`, and `convert` implemented.
+- **Persistent stdio mode (`force-sdr stdio`):** implemented newline-delimited JSON-RPC over stdin/stdout (`version`, `registry.*`, `resolve`, `manifest.*`, `convert`, `shutdown`) so Node/Electron apps, editors, and CI tools can reuse one long-lived sidecar process without port conflicts, firewall prompts, or bundling Node's SDR dependency tree.
 - Continuous Native-AOT publish verification at every milestone catches trim/AOT issues early.
 
 ## SDR Parity Test Harness (`parity/`)
@@ -77,5 +78,5 @@ To guarantee parity with official Salesforce behavior without guessing edge case
 - **Milestone 1 (Done):** `.NET 10` setup, Layer 1 (`RegistryJsonContext`, models, `RegistryAccess`), and `parity/dump-registry.mjs` -> `parity/snapshots/registry.json` verified 1:1 in `RegistryParityTests`.
 - **Milestone 2 (Done):** Layer 2 (`Resolve`) with fixture-based parity tests covering all 7 core adapters (including `UIBundle`, `StaticResource`, URL-escaped `Layout` names, and Platform Event `__e` objects), plus `src/ForceSdr.Cli` (`registry` + `resolve` commands, portable Native-AOT binary).
 - **Milestone 3 (Done):** Layer 3 (`Collections` / `ComponentSet` + `PackageManifest` + `ManifestResolver` with API `68.0` baseline) + `force-sdr manifest` (`generate` / `parse`), verified 1:1 in `CollectionsParityTests`.
-- **Milestone 4 (Next):** Layer 4 (`Convert` / Source <-> MDAPI + ZIP) + `force-sdr convert` and `force-sdr stdio` JSON-RPC sidecar mode.
-- **Milestone 5:** Layer 5 (`Client` / Metadata API SOAP client).
+- **Milestone 4 (Done):** Layer 4 (`Convert` / Source <-> MDAPI + ZIP + 6 core transformers) + `force-sdr convert` and `force-sdr stdio` JSON-RPC sidecar mode, verified 1:1 in `ConvertParityTests`.
+- **Milestone 5 (Next):** Layer 5 (`Client` / Metadata API SOAP client).

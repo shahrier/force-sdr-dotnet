@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace ForceSdr.Cli;
@@ -68,6 +69,69 @@ internal sealed record CliManifestParseResultDto(
     [property: JsonPropertyName("count")] int Count,
     [property: JsonPropertyName("components")] IReadOnlyList<CliManifestMemberDto> Components);
 
+internal sealed record CliManifestGenerateResultDto(
+    [property: JsonPropertyName("apiVersion")] string ApiVersion,
+    [property: JsonPropertyName("xml")] string Xml);
+
+internal sealed record CliConvertResultDto(
+    [property: JsonPropertyName("format")] string Format,
+    [property: JsonPropertyName("outputType")] string OutputType,
+    [property: JsonPropertyName("packagePath")] string? PackagePath,
+    [property: JsonPropertyName("componentCount")] int ComponentCount,
+    [property: JsonPropertyName("fileCount")] int FileCount,
+    [property: JsonPropertyName("entries")] IReadOnlyList<string> Entries,
+    [property: JsonPropertyName("zipBase64")] string? ZipBase64);
+
+internal sealed record CliShutdownResultDto(
+    [property: JsonPropertyName("bye")] bool Bye);
+
+// stdio JSON-RPC envelope & parameter DTOs
+internal sealed record CliRpcRequestDto(
+    [property: JsonPropertyName("id")] string? Id,
+    [property: JsonPropertyName("method")] string Method,
+    [property: JsonPropertyName("params")] JsonElement? Params);
+
+internal sealed record CliRpcResponseDto(
+    [property: JsonPropertyName("id")] string? Id,
+    [property: JsonPropertyName("ok")] bool Ok,
+    [property: JsonPropertyName("result")] JsonElement? Result,
+    [property: JsonPropertyName("error")] CliErrorDto? Error);
+
+internal sealed record CliRegistryLookupParams(
+    [property: JsonPropertyName("name")] string Name);
+
+internal sealed record CliRegistrySuffixParams(
+    [property: JsonPropertyName("suffix")] string Suffix);
+
+internal sealed record CliResolveParams(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("useForceIgnore")] bool? UseForceIgnore,
+    [property: JsonPropertyName("expandChildren")] bool? ExpandChildren,
+    [property: JsonPropertyName("relativeTo")] string? RelativeTo);
+
+internal sealed record CliIncludeMemberDto(
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("fullName")] string FullName);
+
+internal sealed record CliManifestGenerateParams(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("apiVersion")] string? ApiVersion,
+    [property: JsonPropertyName("useForceIgnore")] bool? UseForceIgnore,
+    [property: JsonPropertyName("include")] IReadOnlyList<CliIncludeMemberDto>? Include);
+
+internal sealed record CliManifestParseParams(
+    [property: JsonPropertyName("path")] string Path);
+
+internal sealed record CliConvertParams(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("format")] string Format,
+    [property: JsonPropertyName("outputDir")] string? OutputDir,
+    [property: JsonPropertyName("outputZip")] string? OutputZip,
+    [property: JsonPropertyName("returnZipBase64")] bool? ReturnZipBase64,
+    [property: JsonPropertyName("apiVersion")] string? ApiVersion,
+    [property: JsonPropertyName("useForceIgnore")] bool? UseForceIgnore,
+    [property: JsonPropertyName("include")] IReadOnlyList<CliIncludeMemberDto>? Include);
+
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(CliErrorDto))]
 [JsonSerializable(typeof(CliVersionDto))]
@@ -75,6 +139,31 @@ internal sealed record CliManifestParseResultDto(
 [JsonSerializable(typeof(CliStandardValueSetsDto))]
 [JsonSerializable(typeof(CliResolveResultDto))]
 [JsonSerializable(typeof(CliManifestParseResultDto))]
+[JsonSerializable(typeof(CliManifestGenerateResultDto))]
+[JsonSerializable(typeof(CliConvertResultDto))]
+[JsonSerializable(typeof(CliShutdownResultDto))]
 internal sealed partial class CliJsonContext : JsonSerializerContext
+{
+}
+
+[JsonSourceGenerationOptions(WriteIndented = false)]
+[JsonSerializable(typeof(CliErrorDto))]
+[JsonSerializable(typeof(CliVersionDto))]
+[JsonSerializable(typeof(CliMetadataTypeDto))]
+[JsonSerializable(typeof(CliStandardValueSetsDto))]
+[JsonSerializable(typeof(CliResolveResultDto))]
+[JsonSerializable(typeof(CliManifestParseResultDto))]
+[JsonSerializable(typeof(CliManifestGenerateResultDto))]
+[JsonSerializable(typeof(CliConvertResultDto))]
+[JsonSerializable(typeof(CliShutdownResultDto))]
+[JsonSerializable(typeof(CliRpcRequestDto))]
+[JsonSerializable(typeof(CliRpcResponseDto))]
+[JsonSerializable(typeof(CliRegistryLookupParams))]
+[JsonSerializable(typeof(CliRegistrySuffixParams))]
+[JsonSerializable(typeof(CliResolveParams))]
+[JsonSerializable(typeof(CliManifestGenerateParams))]
+[JsonSerializable(typeof(CliManifestParseParams))]
+[JsonSerializable(typeof(CliConvertParams))]
+internal sealed partial class CliNdjsonContext : JsonSerializerContext
 {
 }

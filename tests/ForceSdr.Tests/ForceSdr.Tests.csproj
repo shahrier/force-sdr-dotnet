@@ -24,5 +24,8 @@
     <None Include="..\..\parity\snapshots\collections.json"
           Link="Snapshots\collections.json"
           CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\parity\snapshots\convert.json"
+          Link="Snapshots\convert.json"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
