@@ -1,11 +1,15 @@
 # force-sdr-dotnet (`ForceSdr`)
 
+[![CI](https://img.shields.io/github/actions/workflow/status/shahrier/force-sdr-dotnet/ci.yml?branch=main&label=CI)](https://github.com/shahrier/force-sdr-dotnet/actions/workflows/ci.yml)
+[![NuGet](https://img.shields.io/nuget/vpre/ForceSdr?label=NuGet)](https://www.nuget.org/packages/ForceSdr)
+[![License](https://img.shields.io/github/license/shahrier/force-sdr-dotnet)](https://github.com/shahrier/force-sdr-dotnet/blob/main/LICENSE)
+
 A Native-AOT-friendly C#/.NET 10 port of Salesforce's [`@salesforce/source-deploy-retrieve`](https://github.com/forcedotcom/source-deploy-retrieve) (upstream baseline: `13.18.0`, Apache-2.0 registry data embedded).
 
 - **Target framework:** `.NET 10 LTS` (`net10.0`)
 - **Salesforce API baseline:** `68.0` (Winter '27, caller-configurable; no legacy `58.0` fallback)
 - **Runtime dependencies:** **Zero** third-party packages in `src/ForceSdr` and `src/ForceSdr.Cli`
-- **License:** [Apache-2.0](LICENSE)
+- **License:** [Apache-2.0](https://github.com/shahrier/force-sdr-dotnet/blob/main/LICENSE)
 
 ## Why ForceSdr?
 
@@ -13,7 +17,7 @@ A Native-AOT-friendly C#/.NET 10 port of Salesforce's [`@salesforce/source-deplo
 - **Standalone Native-AOT sidecar (`force-sdr`)** — single executable supporting one-shot `--json` commands and persistent newline-delimited JSON-RPC (`force-sdr stdio`) so Node, Electron, Python, Go, and CI tools can reuse one fast local process with no `.NET` runtime required.
 - **AOT & trim safe** — `<IsAotCompatible>true</IsAotCompatible>`, `<EnableTrimAnalyzer>true</EnableTrimAnalyzer>`, and `System.Text.Json` source generation throughout (no reflection).
 - **Safe by default** — DTD-prohibited XML parsing, path-traversal / zip-slip containment checks, token redaction in error messages, and `--access-token-env` / `--access-token-stdin` auth (never argv).
-- **Parity tested** — automated test suite verified against snapshots generated from official Node `@salesforce/source-deploy-retrieve@13.18.0` in [`parity/`](parity/README.md).
+- **Parity tested** — automated test suite verified against snapshots generated from official Node `@salesforce/source-deploy-retrieve@13.18.0` in [`parity/`](https://github.com/shahrier/force-sdr-dotnet/blob/main/parity/README.md).
 
 ## What's Implemented (`v0.1.0`)
 
@@ -32,7 +36,7 @@ A Native-AOT-friendly C#/.NET 10 port of Salesforce's [`@salesforce/source-deplo
 
 ## Quick Start
 
-Install from [NuGet.org](https://www.nuget.org/packages/ForceSdr) (currently in preview) or reference [ForceSdr.csproj](src/ForceSdr/ForceSdr.csproj) directly:
+Install from [NuGet.org](https://www.nuget.org/packages/ForceSdr) (currently in preview) or reference [ForceSdr.csproj](https://github.com/shahrier/force-sdr-dotnet/blob/main/src/ForceSdr/ForceSdr.csproj) directly:
 
 ```sh
 dotnet add package ForceSdr --prerelease
@@ -51,7 +55,7 @@ ComponentSet components = ComponentSet.FromSource(new FromSourceOptions
 string packageXml = components.GetPackageXml(); // API 68.0 baseline
 ```
 
-For full C# app recipes (presets, `.forceignore`, manifests, Source ↔ MDAPI conversion, in-place merge, `MetadataApiClient` SOAP/REST deploys, refreshable tokens, `IHttpClientFactory`, progress, and diagnostics), see **[docs/quickstart.md](docs/quickstart.md)**.
+For full C# app recipes (presets, `.forceignore`, manifests, Source ↔ MDAPI conversion, in-place merge, `MetadataApiClient` SOAP/REST deploys, refreshable tokens, `IHttpClientFactory`, progress, and diagnostics), see **[docs/quickstart.md](https://github.com/shahrier/force-sdr-dotnet/blob/main/docs/quickstart.md)**.
 
 ## `force-sdr` CLI & `stdio` Sidecar
 
@@ -126,4 +130,4 @@ force-sdr-dotnet/
 └── parity/                     # Node SDR parity harness & snapshots
 ```
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design and [parity/README.md](parity/README.md) for regenerating upstream SDR snapshots.
+See [ARCHITECTURE.md](https://github.com/shahrier/force-sdr-dotnet/blob/main/ARCHITECTURE.md) for the full design and [parity/README.md](https://github.com/shahrier/force-sdr-dotnet/blob/main/parity/README.md) for regenerating upstream SDR snapshots.
