@@ -24,7 +24,11 @@ A Native-AOT-friendly C#/.NET 10 port of Salesforce's [`@salesforce/source-deplo
 5. **Client (`ForceSdr.Client`)** — minimal Metadata API SOAP 1.1 + multipart REST deploy client over `HttpClient` (`ListMetadataAsync`, `DeployAsync` SOAP/REST, `CancelDeployAsync`, `DeployRecentValidationAsync`, `RetrieveAsync`, `RetrieveToDirectoryAsync` with `merge: true`, `FileResponseBuilder`, transient retry backoff, `RunRelevantTests >= 66.0`, and JWT SOAP `>= 68.0` guards).
 6. **Companion Binary (`ForceSdr.Cli`)** — Native-AOT `force-sdr` CLI (`registry`, `resolve`, `manifest`, `convert`, `client`, and `stdio` JSON-RPC).
 
-> **Note:** `DigitalExperience` adapter/transformer is intentionally deferred to a later release.
+### Deferred / Out of Scope for `v0.1.0`
+
+- **Specialty adapters & transformers:** `DigitalExperience`, `Enrichment`, `ComputeApp` *(the API `68.0` manifest version floor is implemented)*, `D360`, and `PartialDecomposed`.
+- **Legacy/beta-only registry presets:** `decomposeCustomLabelsBeta`, `decomposePermissionSetBeta`, `decomposeExternalServiceRegistrationBeta`, `decomposeSharingRulesBeta`, and `decomposeWorkflowBeta` *(GA presets `decomposeCustomLabels` / `Beta2` and `decomposePermissionSet` / `Beta2` are implemented)*.
+- **Intentional design boundaries:** decoupled from OAuth/org-alias storage (`IMetadataConnection` instead of `@salesforce/core`), no `SourceTracking`, and no `ComponentSet.FromConnection` builder sugar yet (callers compose `ListMetadataAsync` + `ComponentSet` directly).
 
 ## Quick Start
 
