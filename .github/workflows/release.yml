@@ -103,13 +103,13 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Build solution
-        run: dotnet build ForceSdr.sln -c Release -p:Version=${{ steps.ver.outputs.version }}
+        run: dotnet build ForceSdr.sln -c Release -p:Version=${{ steps.ver.outputs.version }} -p:ContinuousIntegrationBuild=true
 
       - name: Run tests
         run: dotnet test ForceSdr.sln -c Release --no-build --verbosity normal
 
       - name: Pack NuGet package
-        run: dotnet pack src/ForceSdr/ForceSdr.csproj -c Release --no-build -p:Version=${{ steps.ver.outputs.version }} -o ./artifacts/nupkg
+        run: dotnet pack src/ForceSdr/ForceSdr.csproj -c Release --no-build -p:Version=${{ steps.ver.outputs.version }} -p:ContinuousIntegrationBuild=true -o ./artifacts/nupkg
 
       - name: Upload NuGet artifacts
         uses: actions/upload-artifact@v4
@@ -139,4 +139,35 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: release-assets/*
+
+  publish-nuget:
+    needs:
+      - pack-nuget
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Download NuGet artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: nuget-packages
+          path: ./nupkg
+
+      - name: NuGet login (Trusted Publishing)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: emon
+
+      - name: Push package and symbols to NuGet.org
+        run: dotnet nuget push ./nupkg/*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
