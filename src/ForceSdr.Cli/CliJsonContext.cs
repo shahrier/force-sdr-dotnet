@@ -82,6 +82,65 @@ internal sealed record CliConvertResultDto(
     [property: JsonPropertyName("entries")] IReadOnlyList<string> Entries,
     [property: JsonPropertyName("zipBase64")] string? ZipBase64);
 
+internal sealed record CliFilePropertiesDto(
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("fullName")] string FullName,
+    [property: JsonPropertyName("fileName")] string FileName,
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("createdDate")] string CreatedDate,
+    [property: JsonPropertyName("lastModifiedDate")] string LastModifiedDate,
+    [property: JsonPropertyName("manageableState")] string? ManageableState,
+    [property: JsonPropertyName("namespacePrefix")] string? NamespacePrefix);
+
+internal sealed record CliClientListResultDto(
+    [property: JsonPropertyName("apiVersion")] string ApiVersion,
+    [property: JsonPropertyName("count")] int Count,
+    [property: JsonPropertyName("items")] IReadOnlyList<CliFilePropertiesDto> Items);
+
+internal sealed record CliFileResponseDto(
+    [property: JsonPropertyName("fullName")] string FullName,
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("state")] string State,
+    [property: JsonPropertyName("filePath")] string? FilePath,
+    [property: JsonPropertyName("error")] string? Error,
+    [property: JsonPropertyName("problemType")] string? ProblemType,
+    [property: JsonPropertyName("lineNumber")] int? LineNumber,
+    [property: JsonPropertyName("columnNumber")] int? ColumnNumber);
+
+internal sealed record CliDiagnosticDto(
+    [property: JsonPropertyName("error")] string Error,
+    [property: JsonPropertyName("problemType")] string ProblemType,
+    [property: JsonPropertyName("filePath")] string? FilePath,
+    [property: JsonPropertyName("lineNumber")] int? LineNumber,
+    [property: JsonPropertyName("columnNumber")] int? ColumnNumber);
+
+internal sealed record CliClientDeployResultDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("success")] bool Success,
+    [property: JsonPropertyName("done")] bool Done,
+    [property: JsonPropertyName("checkOnly")] bool CheckOnly,
+    [property: JsonPropertyName("usedRest")] bool UsedRest,
+    [property: JsonPropertyName("numberComponentsDeployed")] int NumberComponentsDeployed,
+    [property: JsonPropertyName("numberComponentsTotal")] int NumberComponentsTotal,
+    [property: JsonPropertyName("numberComponentErrors")] int NumberComponentErrors,
+    [property: JsonPropertyName("numberTestsCompleted")] int NumberTestsCompleted,
+    [property: JsonPropertyName("numberTestsTotal")] int NumberTestsTotal,
+    [property: JsonPropertyName("numberTestErrors")] int NumberTestErrors,
+    [property: JsonPropertyName("errorMessage")] string? ErrorMessage,
+    [property: JsonPropertyName("fileResponses")] IReadOnlyList<CliFileResponseDto> FileResponses,
+    [property: JsonPropertyName("diagnostics")] IReadOnlyList<CliDiagnosticDto> Diagnostics);
+
+internal sealed record CliClientRetrieveResultDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("success")] bool Success,
+    [property: JsonPropertyName("done")] bool Done,
+    [property: JsonPropertyName("outputDirectory")] string? OutputDirectory,
+    [property: JsonPropertyName("zipSize")] int ZipSize,
+    [property: JsonPropertyName("writtenFiles")] IReadOnlyList<string> WrittenFiles,
+    [property: JsonPropertyName("fileResponses")] IReadOnlyList<CliFileResponseDto> FileResponses);
+
 internal sealed record CliShutdownResultDto(
     [property: JsonPropertyName("bye")] bool Bye);
 
@@ -98,16 +157,19 @@ internal sealed record CliRpcResponseDto(
     [property: JsonPropertyName("error")] CliErrorDto? Error);
 
 internal sealed record CliRegistryLookupParams(
-    [property: JsonPropertyName("name")] string Name);
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("presets")] IReadOnlyList<string>? Presets);
 
 internal sealed record CliRegistrySuffixParams(
-    [property: JsonPropertyName("suffix")] string Suffix);
+    [property: JsonPropertyName("suffix")] string Suffix,
+    [property: JsonPropertyName("presets")] IReadOnlyList<string>? Presets);
 
 internal sealed record CliResolveParams(
     [property: JsonPropertyName("path")] string Path,
     [property: JsonPropertyName("useForceIgnore")] bool? UseForceIgnore,
     [property: JsonPropertyName("expandChildren")] bool? ExpandChildren,
-    [property: JsonPropertyName("relativeTo")] string? RelativeTo);
+    [property: JsonPropertyName("relativeTo")] string? RelativeTo,
+    [property: JsonPropertyName("presets")] IReadOnlyList<string>? Presets);
 
 internal sealed record CliIncludeMemberDto(
     [property: JsonPropertyName("type")] string Type,
@@ -117,10 +179,12 @@ internal sealed record CliManifestGenerateParams(
     [property: JsonPropertyName("path")] string Path,
     [property: JsonPropertyName("apiVersion")] string? ApiVersion,
     [property: JsonPropertyName("useForceIgnore")] bool? UseForceIgnore,
-    [property: JsonPropertyName("include")] IReadOnlyList<CliIncludeMemberDto>? Include);
+    [property: JsonPropertyName("include")] IReadOnlyList<CliIncludeMemberDto>? Include,
+    [property: JsonPropertyName("presets")] IReadOnlyList<string>? Presets);
 
 internal sealed record CliManifestParseParams(
-    [property: JsonPropertyName("path")] string Path);
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("presets")] IReadOnlyList<string>? Presets);
 
 internal sealed record CliConvertParams(
     [property: JsonPropertyName("path")] string Path,
@@ -130,7 +194,45 @@ internal sealed record CliConvertParams(
     [property: JsonPropertyName("returnZipBase64")] bool? ReturnZipBase64,
     [property: JsonPropertyName("apiVersion")] string? ApiVersion,
     [property: JsonPropertyName("useForceIgnore")] bool? UseForceIgnore,
-    [property: JsonPropertyName("include")] IReadOnlyList<CliIncludeMemberDto>? Include);
+    [property: JsonPropertyName("include")] IReadOnlyList<CliIncludeMemberDto>? Include,
+    [property: JsonPropertyName("presets")] IReadOnlyList<string>? Presets);
+
+internal sealed record CliListQueryDto(
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("folder")] string? Folder);
+
+internal sealed record CliClientListParams(
+    [property: JsonPropertyName("queries")] IReadOnlyList<CliListQueryDto> Queries,
+    [property: JsonPropertyName("instanceUrl")] string? InstanceUrl,
+    [property: JsonPropertyName("accessToken")] string? AccessToken,
+    [property: JsonPropertyName("apiVersion")] string? ApiVersion,
+    [property: JsonPropertyName("presets")] IReadOnlyList<string>? Presets);
+
+internal sealed record CliClientDeployParams(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("instanceUrl")] string? InstanceUrl,
+    [property: JsonPropertyName("accessToken")] string? AccessToken,
+    [property: JsonPropertyName("apiVersion")] string? ApiVersion,
+    [property: JsonPropertyName("checkOnly")] bool? CheckOnly,
+    [property: JsonPropertyName("useRest")] bool? UseRest,
+    [property: JsonPropertyName("testLevel")] string? TestLevel,
+    [property: JsonPropertyName("runTests")] IReadOnlyList<string>? RunTests,
+    [property: JsonPropertyName("ignoreWarnings")] bool? IgnoreWarnings,
+    [property: JsonPropertyName("rollbackOnError")] bool? RollbackOnError,
+    [property: JsonPropertyName("useForceIgnore")] bool? UseForceIgnore,
+    [property: JsonPropertyName("include")] IReadOnlyList<CliIncludeMemberDto>? Include,
+    [property: JsonPropertyName("presets")] IReadOnlyList<string>? Presets);
+
+internal sealed record CliClientRetrieveParams(
+    [property: JsonPropertyName("outputDir")] string OutputDir,
+    [property: JsonPropertyName("sourcePath")] string? SourcePath,
+    [property: JsonPropertyName("include")] IReadOnlyList<CliIncludeMemberDto>? Include,
+    [property: JsonPropertyName("format")] string? Format,
+    [property: JsonPropertyName("merge")] bool? Merge,
+    [property: JsonPropertyName("instanceUrl")] string? InstanceUrl,
+    [property: JsonPropertyName("accessToken")] string? AccessToken,
+    [property: JsonPropertyName("apiVersion")] string? ApiVersion,
+    [property: JsonPropertyName("presets")] IReadOnlyList<string>? Presets);
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(CliErrorDto))]
@@ -141,6 +243,9 @@ internal sealed record CliConvertParams(
 [JsonSerializable(typeof(CliManifestParseResultDto))]
 [JsonSerializable(typeof(CliManifestGenerateResultDto))]
 [JsonSerializable(typeof(CliConvertResultDto))]
+[JsonSerializable(typeof(CliClientListResultDto))]
+[JsonSerializable(typeof(CliClientDeployResultDto))]
+[JsonSerializable(typeof(CliClientRetrieveResultDto))]
 [JsonSerializable(typeof(CliShutdownResultDto))]
 internal sealed partial class CliJsonContext : JsonSerializerContext
 {
@@ -155,6 +260,9 @@ internal sealed partial class CliJsonContext : JsonSerializerContext
 [JsonSerializable(typeof(CliManifestParseResultDto))]
 [JsonSerializable(typeof(CliManifestGenerateResultDto))]
 [JsonSerializable(typeof(CliConvertResultDto))]
+[JsonSerializable(typeof(CliClientListResultDto))]
+[JsonSerializable(typeof(CliClientDeployResultDto))]
+[JsonSerializable(typeof(CliClientRetrieveResultDto))]
 [JsonSerializable(typeof(CliShutdownResultDto))]
 [JsonSerializable(typeof(CliRpcRequestDto))]
 [JsonSerializable(typeof(CliRpcResponseDto))]
@@ -164,6 +272,9 @@ internal sealed partial class CliJsonContext : JsonSerializerContext
 [JsonSerializable(typeof(CliManifestGenerateParams))]
 [JsonSerializable(typeof(CliManifestParseParams))]
 [JsonSerializable(typeof(CliConvertParams))]
+[JsonSerializable(typeof(CliClientListParams))]
+[JsonSerializable(typeof(CliClientDeployParams))]
+[JsonSerializable(typeof(CliClientRetrieveParams))]
 internal sealed partial class CliNdjsonContext : JsonSerializerContext
 {
 }

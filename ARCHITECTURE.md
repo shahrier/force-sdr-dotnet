@@ -13,6 +13,7 @@
   - `RegistryAccess` with 1:1 parity against upstream SDR (`GetTypeByName`, `TryGetTypeByName`, `GetTypeBySuffix`, `FindType`, `GetStrictFolderTypes`, `GetFolderContentTypes`, `GetAliasTypes`, `GetEnrichmentTypes`, `GetEnrichmentType`, `GetParentType`).
   - `MissingMetadataTypeException` mirroring upstream `RegistryError`.
   - Standard Value Set lookup (`StandardValueSetRegistry.Contains`).
+  - GA `sourceBehaviorOptions` decomposition presets (`RegistryPresets` / `RegistryAccess.WithPresets` / `RegistryAccess.FromProjectDirectory`): `decomposeCustomLabels` (alias: `decomposeCustomLabelsBeta2`) and `decomposePermissionSet` (alias: `decomposePermissionSetBeta2`).
 
 ## Layer 2 — `Resolve` (`src/ForceSdr/Resolve`) — Implemented
 
@@ -38,13 +39,15 @@
 ## Layer 4 — `Convert` (`src/ForceSdr/Convert`) — Implemented
 
 - Bidirectional Source Format <-> Metadata API (MDAPI) conversion writing to disk, into a `System.IO.Compression.ZipArchive` (or in-memory `ZipBuffer`), or in-place `ConvertOutputType.Merge` (`mergeWith`) across split package directories (including `CustomLabels` and multi-fragment `Profile` merging).
-- **Implemented transformers (6):**
+- **Implemented transformers (8):**
   1. `DefaultMetadataTransformer`
   2. `DecomposedMetadataTransformer` (`CustomObject` decomposition & recomposition)
   3. `NonDecomposedMetadataTransformer` (`CustomLabels` splitting & merging)
   4. `StaticResourceMetadataTransformer` (folder <-> zip archive handling with zip-slip guard)
   5. `UiBundleMetadataTransformer` (`ui-bundle.json` and `mcp-resources.json` validation on metadata convert)
   6. `ProfileMetadataTransformer` (`Profile` single-fragment preservation & multi-fragment merging with singleton conflict detection)
+  7. `DecomposedLabelsTransformer` (`decomposeCustomLabels` GA preset)
+  8. `DecomposedPermissionSetTransformer` (`decomposePermissionSet` GA preset with `objectSettings/` grouping and `standard-` prefix stripping)
 - DTD-prohibited `XmlReader`/`XmlWriter` + `XDocument` XML serialization (`MetadataXmlSerializer`) with path-traversal containment checks.
 
 ## Layer 5 — `Client` (`src/ForceSdr/Client`) — Implemented
@@ -60,8 +63,8 @@
 ## Companion Binary — `ForceSdr.Cli` (`src/ForceSdr.Cli`)
 
 - Thin shell over `ForceSdr` compiled with `<PublishAot>true</PublishAot>` into a standalone `force-sdr` executable (`osx-arm64`, `osx-x64`, `win-x64`, `linux-x64`) with zero `.NET` runtime requirement and minimal supply-chain blast radius.
-- **One-shot CLI mode (`--json` output):** `registry`, `resolve`, `manifest`, and `convert` implemented.
-- **Persistent stdio mode (`force-sdr stdio`):** implemented newline-delimited JSON-RPC over stdin/stdout (`version`, `registry.*`, `resolve`, `manifest.*`, `convert`, `shutdown`) so Node/Electron apps, editors, and CI tools can reuse one long-lived sidecar process without port conflicts, firewall prompts, or bundling Node's SDR dependency tree.
+- **One-shot CLI mode (`--json` output):** `registry`, `resolve`, `manifest`, `convert`, and `client` (`list`, `deploy`, `retrieve`) implemented, with repeatable `--preset <name>` support.
+- **Persistent stdio mode (`force-sdr stdio`):** implemented newline-delimited JSON-RPC over stdin/stdout (`version`, `registry.*`, `resolve`, `manifest.*`, `convert`, `client.list`, `client.deploy`, `client.retrieve`, `shutdown`) with optional `presets` array so Node/Electron apps, editors, and CI tools can reuse one long-lived sidecar process without port conflicts, firewall prompts, or bundling Node's SDR dependency tree.
 - Continuous Native-AOT publish verification at every milestone catches trim/AOT issues early.
 
 ## SDR Parity Test Harness (`parity/`)
@@ -82,3 +85,4 @@ To guarantee parity with official Salesforce behavior without guessing edge case
 - **Milestone 4 (Done):** Layer 4 (`Convert` / Source <-> MDAPI + ZIP + 6 core transformers) + `force-sdr convert` and `force-sdr stdio` JSON-RPC sidecar mode, verified 1:1 in `ConvertParityTests`.
 - **Milestone 5 (Done):** Layer 5 (`Client` / minimal Metadata API SOAP client over `HttpClient`, unit-tested with mock HTTP + version-gated guards for `RunRelevantTests >= 66.0` and JWT SOAP `>= 68.0`).
 - **Milestone 6 (Done):** Upstream parity gaps — `FileResponseBuilder` (`GetFileResponses()` on deploy & retrieve), multipart REST Metadata deploy (`deployRest`, REST `checkDeployStatus`, REST `deployRecentValidation`), and `ConvertOutputType.Merge` / `mergeWith` across all 6 transformers and `RetrieveToDirectoryAsync` (`merge: true`). `DigitalExperience` deferred to a later release.
+- **Milestone 7 (Done):** GA `sourceBehaviorOptions` decomposition presets (`decomposeCustomLabels`, `decomposePermissionSet`, plus `Beta2` aliases) and `force-sdr client` (`list`, `deploy`, `retrieve`) CLI + `stdio` JSON-RPC integration with `--preset` support.

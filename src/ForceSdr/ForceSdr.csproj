@@ -11,5 +11,9 @@
                       LogicalName="ForceSdr.Registry.Data.metadataRegistry.json" />
     <EmbeddedResource Include="Registry/Data/stdValueSetRegistry.json"
                       LogicalName="ForceSdr.Registry.Data.stdValueSetRegistry.json" />
+    <EmbeddedResource Include="Registry/Data/Presets/decomposeCustomLabels.json"
+                      LogicalName="ForceSdr.Registry.Data.Presets.decomposeCustomLabels.json" />
+    <EmbeddedResource Include="Registry/Data/Presets/decomposePermissionSet.json"
+                      LogicalName="ForceSdr.Registry.Data.Presets.decomposePermissionSet.json" />
   </ItemGroup>
 </Project>

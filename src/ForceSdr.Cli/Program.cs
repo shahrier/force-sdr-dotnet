@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using ForceSdr.Cli;
+using ForceSdr.Client;
 using ForceSdr.Collections;
 using ForceSdr.Convert;
 using ForceSdr.Registry;
@@ -24,7 +25,8 @@ try
         "resolve" => RunResolve(args[1..]),
         "manifest" => RunManifest(args[1..]),
         "convert" => RunConvert(args[1..]),
-        "stdio" => RunStdio(),
+        "client" => await RunClientAsync(args[1..]),
+        "stdio" => await RunStdioAsync(),
         _ => Fail($"Unknown command '{args[0]}'. Run 'force-sdr --help' for usage.", "UsageError", 2)
     };
 }
@@ -56,6 +58,10 @@ catch (InvalidUiBundleConfigException ex)
 {
     return Fail(ex.Message, nameof(InvalidUiBundleConfigException), 1);
 }
+catch (MetadataApiException ex)
+{
+    return Fail(ex.Message, nameof(MetadataApiException), 1);
+}
 catch (Exception ex)
 {
     return Fail(ex.Message, ex.GetType().Name, 1);
@@ -69,6 +75,11 @@ static int RunVersion()
     return 0;
 }
 
+static RegistryAccess CreateRegistry(IReadOnlyList<string>? presets) =>
+    presets is { Count: > 0 }
+        ? RegistryAccess.WithPresets(presets.ToArray())
+        : new RegistryAccess();
+
 static int RunRegistry(string[] args)
 {
     if (args.Length == 0)
@@ -76,28 +87,47 @@ static int RunRegistry(string[] args)
         return Fail("Expected registry subcommand: lookup, suffix, or standard-value-sets.", "UsageError", 2);
     }
 
-    var access = new RegistryAccess();
+    var presets = new List<string>();
+    var positional = new List<string>();
+    for (int i = 1; i < args.Length; i++)
+    {
+        if (args[i] == "--preset")
+        {
+            if (i + 1 >= args.Length)
+            {
+                return Fail("Missing preset name after '--preset'.", "UsageError", 2);
+            }
+
+            presets.Add(args[++i]);
+        }
+        else
+        {
+            positional.Add(args[i]);
+        }
+    }
+
+    RegistryAccess access = CreateRegistry(presets);
     switch (args[0])
     {
         case "lookup":
-            if (args.Length < 2)
+            if (positional.Count < 1)
             {
-                return Fail("Usage: force-sdr registry lookup <name>", "UsageError", 2);
+                return Fail("Usage: force-sdr registry lookup <name> [--preset <name>...]", "UsageError", 2);
             }
 
-            WriteJson(ToTypeDto(access.GetTypeByName(args[1])), CliJsonContext.Default.CliMetadataTypeDto);
+            WriteJson(ToTypeDto(access.GetTypeByName(positional[0])), CliJsonContext.Default.CliMetadataTypeDto);
             return 0;
 
         case "suffix":
-            if (args.Length < 2)
+            if (positional.Count < 1)
             {
-                return Fail("Usage: force-sdr registry suffix <suffix>", "UsageError", 2);
+                return Fail("Usage: force-sdr registry suffix <suffix> [--preset <name>...]", "UsageError", 2);
             }
 
-            MetadataType? bySuffix = access.GetTypeBySuffix(args[1]);
+            MetadataType? bySuffix = access.GetTypeBySuffix(positional[0]);
             if (bySuffix is null)
             {
-                return Fail($"No metadata type registered for suffix '{args[1]}'.", "MissingSuffix", 1);
+                return Fail($"No metadata type registered for suffix '{positional[0]}'.", "MissingSuffix", 1);
             }
 
             WriteJson(ToTypeDto(bySuffix), CliJsonContext.Default.CliMetadataTypeDto);
@@ -119,13 +149,14 @@ static int RunResolve(string[] args)
 {
     if (args.Length == 0)
     {
-        return Fail("Usage: force-sdr resolve <path> [--no-forceignore] [--expand-children] [--relative-to <baseDir>]", "UsageError", 2);
+        return Fail("Usage: force-sdr resolve <path> [--no-forceignore] [--expand-children] [--relative-to <baseDir>] [--preset <name>...]", "UsageError", 2);
     }
 
     string? targetPath = null;
     bool useFsForceIgnore = true;
     bool expandChildren = false;
     string? relativeTo = null;
+    var presets = new List<string>();
 
     for (int i = 0; i < args.Length; i++)
     {
@@ -148,6 +179,15 @@ static int RunResolve(string[] args)
                 relativeTo = Path.GetFullPath(args[++i]);
                 break;
 
+            case "--preset":
+                if (i + 1 >= args.Length)
+                {
+                    return Fail("Missing preset name after '--preset'.", "UsageError", 2);
+                }
+
+                presets.Add(args[++i]);
+                break;
+
             default:
                 if (targetPath is not null)
                 {
@@ -164,7 +204,7 @@ static int RunResolve(string[] args)
         return Fail("Missing target path for 'resolve'.", "UsageError", 2);
     }
 
-    CliResolveResultDto result = ExecuteResolve(new RegistryAccess(), targetPath, useFsForceIgnore, expandChildren, relativeTo);
+    CliResolveResultDto result = ExecuteResolve(CreateRegistry(presets), targetPath, useFsForceIgnore, expandChildren, relativeTo);
     WriteJson(result, CliJsonContext.Default.CliResolveResultDto);
     return 0;
 }
@@ -191,6 +231,7 @@ static int RunManifestGenerate(string[] args)
     bool useFsForceIgnore = true;
     string? outputPath = null;
     var includeMembers = new List<MetadataMember>();
+    var presets = new List<string>();
 
     for (int i = 0; i < args.Length; i++)
     {
@@ -212,6 +253,15 @@ static int RunManifestGenerate(string[] args)
                 }
 
                 includeMembers.Add(ParseIncludeMember(args[++i]));
+                break;
+
+            case "--preset":
+                if (i + 1 >= args.Length)
+                {
+                    return Fail("Missing preset name after '--preset'.", "UsageError", 2);
+                }
+
+                presets.Add(args[++i]);
                 break;
 
             case "--no-forceignore":
@@ -240,11 +290,11 @@ static int RunManifestGenerate(string[] args)
 
     if (string.IsNullOrEmpty(targetPath))
     {
-        return Fail("Usage: force-sdr manifest generate <path> [--api-version 68.0] [--include <Type:FullName>...] [--no-forceignore] [--output <file>]", "UsageError", 2);
+        return Fail("Usage: force-sdr manifest generate <path> [--api-version 68.0] [--include <Type:FullName>...] [--preset <name>...] [--no-forceignore] [--output <file>]", "UsageError", 2);
     }
 
     CliManifestGenerateResultDto result = ExecuteManifestGenerate(
-        new RegistryAccess(),
+        CreateRegistry(presets),
         targetPath,
         apiVersion,
         useFsForceIgnore,
@@ -271,12 +321,35 @@ static int RunManifestGenerate(string[] args)
 
 static int RunManifestParse(string[] args)
 {
-    if (args.Length < 1)
+    string? manifestPath = null;
+    var presets = new List<string>();
+    for (int i = 0; i < args.Length; i++)
     {
-        return Fail("Usage: force-sdr manifest parse <package.xml>", "UsageError", 2);
+        if (args[i] == "--preset")
+        {
+            if (i + 1 >= args.Length)
+            {
+                return Fail("Missing preset name after '--preset'.", "UsageError", 2);
+            }
+
+            presets.Add(args[++i]);
+        }
+        else if (manifestPath is null)
+        {
+            manifestPath = args[i];
+        }
+        else
+        {
+            return Fail($"Unexpected argument '{args[i]}'.", "UsageError", 2);
+        }
     }
 
-    CliManifestParseResultDto result = ExecuteManifestParse(new RegistryAccess(), args[0]);
+    if (string.IsNullOrEmpty(manifestPath))
+    {
+        return Fail("Usage: force-sdr manifest parse <package.xml> [--preset <name>...]", "UsageError", 2);
+    }
+
+    CliManifestParseResultDto result = ExecuteManifestParse(CreateRegistry(presets), manifestPath);
     WriteJson(result, CliJsonContext.Default.CliManifestParseResultDto);
     return 0;
 }
@@ -291,6 +364,7 @@ static int RunConvert(string[] args)
     string apiVersion = DefaultApiVersion;
     bool useFsForceIgnore = true;
     var includeMembers = new List<MetadataMember>();
+    var presets = new List<string>();
 
     for (int i = 0; i < args.Length; i++)
     {
@@ -345,6 +419,15 @@ static int RunConvert(string[] args)
                 includeMembers.Add(ParseIncludeMember(args[++i]));
                 break;
 
+            case "--preset":
+                if (i + 1 >= args.Length)
+                {
+                    return Fail("Missing preset name after '--preset'.", "UsageError", 2);
+                }
+
+                presets.Add(args[++i]);
+                break;
+
             case "--no-forceignore":
                 useFsForceIgnore = false;
                 break;
@@ -362,11 +445,11 @@ static int RunConvert(string[] args)
 
     if (string.IsNullOrEmpty(targetPath) || string.IsNullOrEmpty(formatStr))
     {
-        return Fail("Usage: force-sdr convert <path> --format <metadata|source> [--output-dir <dir> | --output-zip <file> | --base64] [--api-version 68.0] [--include <Type:FullName>...] [--no-forceignore]", "UsageError", 2);
+        return Fail("Usage: force-sdr convert <path> --format <metadata|source> [--output-dir <dir> | --output-zip <file> | --base64] [--api-version 68.0] [--include <Type:FullName>...] [--preset <name>...] [--no-forceignore]", "UsageError", 2);
     }
 
     CliConvertResultDto result = ExecuteConvert(
-        new RegistryAccess(),
+        CreateRegistry(presets),
         targetPath,
         formatStr,
         outputDir,
@@ -380,9 +463,285 @@ static int RunConvert(string[] args)
     return 0;
 }
 
-static int RunStdio()
+static Task<int> RunClientAsync(string[] args)
 {
-    var registry = new RegistryAccess();
+    if (args.Length == 0)
+    {
+        return Task.FromResult(Fail("Expected client subcommand: list, deploy, or retrieve.", "UsageError", 2));
+    }
+
+    return args[0] switch
+    {
+        "list" => RunClientListAsync(args[1..]),
+        "deploy" => RunClientDeployAsync(args[1..]),
+        "retrieve" => RunClientRetrieveAsync(args[1..]),
+        _ => Task.FromResult(Fail($"Unknown client subcommand '{args[0]}'.", "UsageError", 2))
+    };
+}
+
+static async Task<int> RunClientListAsync(string[] args)
+{
+    var queries = new List<ListMetadataQuery>();
+    string? instanceUrl = null;
+    string accessTokenEnv = "SF_ACCESS_TOKEN";
+    bool tokenFromStdin = false;
+    string apiVersion = DefaultApiVersion;
+    var presets = new List<string>();
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--type":
+                if (i + 1 >= args.Length)
+                {
+                    return Fail("Missing <Type[:Folder]> value after '--type'.", "UsageError", 2);
+                }
+
+                string spec = args[++i];
+                int colon = spec.IndexOf(':');
+                queries.Add(colon > 0 && colon < spec.Length - 1
+                    ? new ListMetadataQuery(spec[..colon], spec[(colon + 1)..])
+                    : new ListMetadataQuery(spec));
+                break;
+
+            case "--instance-url":
+                instanceUrl = RequireValue(args, ref i, "--instance-url");
+                break;
+
+            case "--access-token-env":
+                accessTokenEnv = RequireValue(args, ref i, "--access-token-env");
+                break;
+
+            case "--access-token-stdin":
+                tokenFromStdin = true;
+                break;
+
+            case "--api-version":
+                apiVersion = RequireValue(args, ref i, "--api-version");
+                break;
+
+            case "--preset":
+                presets.Add(RequireValue(args, ref i, "--preset"));
+                break;
+
+            default:
+                return Fail($"Unexpected argument '{args[i]}'.", "UsageError", 2);
+        }
+    }
+
+    if (queries.Count == 0)
+    {
+        return Fail("Usage: force-sdr client list --type <Type[:Folder]>... [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]", "UsageError", 2);
+    }
+
+    (string resolvedUrl, string resolvedToken) = ResolveAuth(instanceUrl, directToken: null, accessTokenEnv, tokenFromStdin);
+    CliClientListResultDto result = await ExecuteClientListAsync(
+        CreateRegistry(presets),
+        resolvedUrl,
+        resolvedToken,
+        apiVersion,
+        queries);
+
+    WriteJson(result, CliJsonContext.Default.CliClientListResultDto);
+    return 0;
+}
+
+static async Task<int> RunClientDeployAsync(string[] args)
+{
+    string? targetPath = null;
+    string? instanceUrl = null;
+    string accessTokenEnv = "SF_ACCESS_TOKEN";
+    bool tokenFromStdin = false;
+    string apiVersion = DefaultApiVersion;
+    bool checkOnly = false;
+    bool useRest = false;
+    string? testLevelStr = null;
+    var runTests = new List<string>();
+    bool ignoreWarnings = false;
+    bool rollbackOnError = true;
+    bool useForceIgnore = true;
+    var includeMembers = new List<MetadataMember>();
+    var presets = new List<string>();
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--instance-url":
+                instanceUrl = RequireValue(args, ref i, "--instance-url");
+                break;
+
+            case "--access-token-env":
+                accessTokenEnv = RequireValue(args, ref i, "--access-token-env");
+                break;
+
+            case "--access-token-stdin":
+                tokenFromStdin = true;
+                break;
+
+            case "--api-version":
+                apiVersion = RequireValue(args, ref i, "--api-version");
+                break;
+
+            case "--check-only":
+                checkOnly = true;
+                break;
+
+            case "--rest":
+                useRest = true;
+                break;
+
+            case "--test-level":
+                testLevelStr = RequireValue(args, ref i, "--test-level");
+                break;
+
+            case "--run-tests":
+                runTests.Add(RequireValue(args, ref i, "--run-tests"));
+                break;
+
+            case "--ignore-warnings":
+                ignoreWarnings = true;
+                break;
+
+            case "--no-rollback":
+                rollbackOnError = false;
+                break;
+
+            case "--no-forceignore":
+                useForceIgnore = false;
+                break;
+
+            case "--include":
+                includeMembers.Add(ParseIncludeMember(RequireValue(args, ref i, "--include")));
+                break;
+
+            case "--preset":
+                presets.Add(RequireValue(args, ref i, "--preset"));
+                break;
+
+            default:
+                if (targetPath is not null)
+                {
+                    return Fail($"Unexpected argument '{args[i]}'.", "UsageError", 2);
+                }
+
+                targetPath = args[i];
+                break;
+        }
+    }
+
+    if (string.IsNullOrEmpty(targetPath))
+    {
+        return Fail("Usage: force-sdr client deploy <path> [--check-only] [--rest] [--test-level <level>] [--run-tests <cls>...] [--ignore-warnings] [--no-rollback] [--include <Type:FullName>...] [--preset <name>...] [--no-forceignore] [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]", "UsageError", 2);
+    }
+
+    (string resolvedUrl, string resolvedToken) = ResolveAuth(instanceUrl, directToken: null, accessTokenEnv, tokenFromStdin);
+    CliClientDeployResultDto result = await ExecuteClientDeployAsync(
+        CreateRegistry(presets),
+        resolvedUrl,
+        resolvedToken,
+        apiVersion,
+        targetPath,
+        checkOnly,
+        useRest,
+        testLevelStr,
+        runTests,
+        ignoreWarnings,
+        rollbackOnError,
+        useForceIgnore,
+        includeMembers);
+
+    WriteJson(result, CliJsonContext.Default.CliClientDeployResultDto);
+    return result.Success ? 0 : 1;
+}
+
+static async Task<int> RunClientRetrieveAsync(string[] args)
+{
+    string? outputDir = null;
+    string? sourcePath = null;
+    string formatStr = "source";
+    bool merge = false;
+    string? instanceUrl = null;
+    string accessTokenEnv = "SF_ACCESS_TOKEN";
+    bool tokenFromStdin = false;
+    string apiVersion = DefaultApiVersion;
+    var includeMembers = new List<MetadataMember>();
+    var presets = new List<string>();
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--output-dir":
+                outputDir = RequireValue(args, ref i, "--output-dir");
+                break;
+
+            case "--source-path":
+                sourcePath = RequireValue(args, ref i, "--source-path");
+                break;
+
+            case "--format":
+                formatStr = RequireValue(args, ref i, "--format");
+                break;
+
+            case "--merge":
+                merge = true;
+                break;
+
+            case "--include":
+                includeMembers.Add(ParseIncludeMember(RequireValue(args, ref i, "--include")));
+                break;
+
+            case "--preset":
+                presets.Add(RequireValue(args, ref i, "--preset"));
+                break;
+
+            case "--instance-url":
+                instanceUrl = RequireValue(args, ref i, "--instance-url");
+                break;
+
+            case "--access-token-env":
+                accessTokenEnv = RequireValue(args, ref i, "--access-token-env");
+                break;
+
+            case "--access-token-stdin":
+                tokenFromStdin = true;
+                break;
+
+            case "--api-version":
+                apiVersion = RequireValue(args, ref i, "--api-version");
+                break;
+
+            default:
+                return Fail($"Unexpected argument '{args[i]}'.", "UsageError", 2);
+        }
+    }
+
+    if (string.IsNullOrEmpty(outputDir) || (string.IsNullOrEmpty(sourcePath) && includeMembers.Count == 0))
+    {
+        return Fail("Usage: force-sdr client retrieve --output-dir <dir> [--source-path <path>] [--include <Type:FullName>...] [--format <source|metadata>] [--merge] [--preset <name>...] [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]", "UsageError", 2);
+    }
+
+    (string resolvedUrl, string resolvedToken) = ResolveAuth(instanceUrl, directToken: null, accessTokenEnv, tokenFromStdin);
+    CliClientRetrieveResultDto result = await ExecuteClientRetrieveAsync(
+        CreateRegistry(presets),
+        resolvedUrl,
+        resolvedToken,
+        apiVersion,
+        outputDir,
+        sourcePath,
+        includeMembers,
+        formatStr,
+        merge);
+
+    WriteJson(result, CliJsonContext.Default.CliClientRetrieveResultDto);
+    return result.Success ? 0 : 1;
+}
+
+static async Task<int> RunStdioAsync()
+{
+    var defaultRegistry = new RegistryAccess();
     string? line;
     while ((line = Console.In.ReadLine()) is not null)
     {
@@ -408,7 +767,7 @@ static int RunStdio()
                 return 0;
             }
 
-            DispatchRpc(registry, reqId, request.Method, request.Params);
+            await DispatchRpcAsync(defaultRegistry, reqId, request.Method, request.Params);
         }
         catch (Exception ex)
         {
@@ -419,7 +778,7 @@ static int RunStdio()
     return 0;
 }
 
-static void DispatchRpc(RegistryAccess registry, string? id, string method, JsonElement? parameters)
+static async Task DispatchRpcAsync(RegistryAccess defaultRegistry, string? id, string method, JsonElement? parameters)
 {
     switch (method)
     {
@@ -433,14 +792,16 @@ static void DispatchRpc(RegistryAccess registry, string? id, string method, Json
         case "registry.lookup":
         {
             CliRegistryLookupParams p = DeserializeParams(parameters, CliNdjsonContext.Default.CliRegistryLookupParams);
-            WriteRpcOk(id, ToTypeDto(registry.GetTypeByName(p.Name)), CliNdjsonContext.Default.CliMetadataTypeDto);
+            RegistryAccess reg = p.Presets is { Count: > 0 } ? CreateRegistry(p.Presets) : defaultRegistry;
+            WriteRpcOk(id, ToTypeDto(reg.GetTypeByName(p.Name)), CliNdjsonContext.Default.CliMetadataTypeDto);
             break;
         }
 
         case "registry.suffix":
         {
             CliRegistrySuffixParams p = DeserializeParams(parameters, CliNdjsonContext.Default.CliRegistrySuffixParams);
-            MetadataType? bySuffix = registry.GetTypeBySuffix(p.Suffix);
+            RegistryAccess reg = p.Presets is { Count: > 0 } ? CreateRegistry(p.Presets) : defaultRegistry;
+            MetadataType? bySuffix = reg.GetTypeBySuffix(p.Suffix);
             if (bySuffix is null)
             {
                 WriteRpcError(id, $"No metadata type registered for suffix '{p.Suffix}'.", "MissingSuffix");
@@ -453,7 +814,7 @@ static void DispatchRpc(RegistryAccess registry, string? id, string method, Json
 
         case "registry.standardValueSets":
         {
-            IReadOnlyList<string> fullNames = registry.StandardValueSets.FullNames;
+            IReadOnlyList<string> fullNames = defaultRegistry.StandardValueSets.FullNames;
             WriteRpcOk(
                 id,
                 new CliStandardValueSetsDto(fullNames.Count, fullNames),
@@ -464,9 +825,10 @@ static void DispatchRpc(RegistryAccess registry, string? id, string method, Json
         case "resolve":
         {
             CliResolveParams p = DeserializeParams(parameters, CliNdjsonContext.Default.CliResolveParams);
+            RegistryAccess reg = p.Presets is { Count: > 0 } ? CreateRegistry(p.Presets) : defaultRegistry;
             string? relTo = string.IsNullOrEmpty(p.RelativeTo) ? null : Path.GetFullPath(p.RelativeTo);
             CliResolveResultDto res = ExecuteResolve(
-                registry,
+                reg,
                 p.Path,
                 p.UseForceIgnore ?? true,
                 p.ExpandChildren ?? false,
@@ -478,11 +840,12 @@ static void DispatchRpc(RegistryAccess registry, string? id, string method, Json
         case "manifest.generate":
         {
             CliManifestGenerateParams p = DeserializeParams(parameters, CliNdjsonContext.Default.CliManifestGenerateParams);
+            RegistryAccess reg = p.Presets is { Count: > 0 } ? CreateRegistry(p.Presets) : defaultRegistry;
             List<MetadataMember> include = p.Include?
                 .Select(m => new MetadataMember(m.FullName, m.Type))
                 .ToList() ?? [];
             CliManifestGenerateResultDto res = ExecuteManifestGenerate(
-                registry,
+                reg,
                 p.Path,
                 p.ApiVersion ?? DefaultApiVersion,
                 p.UseForceIgnore ?? true,
@@ -494,18 +857,20 @@ static void DispatchRpc(RegistryAccess registry, string? id, string method, Json
         case "manifest.parse":
         {
             CliManifestParseParams p = DeserializeParams(parameters, CliNdjsonContext.Default.CliManifestParseParams);
-            WriteRpcOk(id, ExecuteManifestParse(registry, p.Path), CliNdjsonContext.Default.CliManifestParseResultDto);
+            RegistryAccess reg = p.Presets is { Count: > 0 } ? CreateRegistry(p.Presets) : defaultRegistry;
+            WriteRpcOk(id, ExecuteManifestParse(reg, p.Path), CliNdjsonContext.Default.CliManifestParseResultDto);
             break;
         }
 
         case "convert":
         {
             CliConvertParams p = DeserializeParams(parameters, CliNdjsonContext.Default.CliConvertParams);
+            RegistryAccess reg = p.Presets is { Count: > 0 } ? CreateRegistry(p.Presets) : defaultRegistry;
             List<MetadataMember> include = p.Include?
                 .Select(m => new MetadataMember(m.FullName, m.Type))
                 .ToList() ?? [];
             CliConvertResultDto res = ExecuteConvert(
-                registry,
+                reg,
                 p.Path,
                 p.Format,
                 p.OutputDir,
@@ -518,11 +883,278 @@ static void DispatchRpc(RegistryAccess registry, string? id, string method, Json
             break;
         }
 
+        case "client.list":
+        {
+            CliClientListParams p = DeserializeParams(parameters, CliNdjsonContext.Default.CliClientListParams);
+            RegistryAccess reg = p.Presets is { Count: > 0 } ? CreateRegistry(p.Presets) : defaultRegistry;
+            (string url, string token) = ResolveAuth(p.InstanceUrl, p.AccessToken, "SF_ACCESS_TOKEN", tokenFromStdin: false);
+            List<ListMetadataQuery> queries = p.Queries
+                .Select(q => new ListMetadataQuery(q.Type, q.Folder))
+                .ToList();
+            CliClientListResultDto res = await ExecuteClientListAsync(
+                reg, url, token, p.ApiVersion ?? DefaultApiVersion, queries);
+            WriteRpcOk(id, res, CliNdjsonContext.Default.CliClientListResultDto);
+            break;
+        }
+
+        case "client.deploy":
+        {
+            CliClientDeployParams p = DeserializeParams(parameters, CliNdjsonContext.Default.CliClientDeployParams);
+            RegistryAccess reg = p.Presets is { Count: > 0 } ? CreateRegistry(p.Presets) : defaultRegistry;
+            (string url, string token) = ResolveAuth(p.InstanceUrl, p.AccessToken, "SF_ACCESS_TOKEN", tokenFromStdin: false);
+            List<MetadataMember> include = p.Include?
+                .Select(m => new MetadataMember(m.FullName, m.Type))
+                .ToList() ?? [];
+            CliClientDeployResultDto res = await ExecuteClientDeployAsync(
+                reg,
+                url,
+                token,
+                p.ApiVersion ?? DefaultApiVersion,
+                p.Path,
+                p.CheckOnly ?? false,
+                p.UseRest ?? false,
+                p.TestLevel,
+                p.RunTests ?? [],
+                p.IgnoreWarnings ?? false,
+                p.RollbackOnError ?? true,
+                p.UseForceIgnore ?? true,
+                include);
+            WriteRpcOk(id, res, CliNdjsonContext.Default.CliClientDeployResultDto);
+            break;
+        }
+
+        case "client.retrieve":
+        {
+            CliClientRetrieveParams p = DeserializeParams(parameters, CliNdjsonContext.Default.CliClientRetrieveParams);
+            RegistryAccess reg = p.Presets is { Count: > 0 } ? CreateRegistry(p.Presets) : defaultRegistry;
+            (string url, string token) = ResolveAuth(p.InstanceUrl, p.AccessToken, "SF_ACCESS_TOKEN", tokenFromStdin: false);
+            List<MetadataMember> include = p.Include?
+                .Select(m => new MetadataMember(m.FullName, m.Type))
+                .ToList() ?? [];
+            CliClientRetrieveResultDto res = await ExecuteClientRetrieveAsync(
+                reg,
+                url,
+                token,
+                p.ApiVersion ?? DefaultApiVersion,
+                p.OutputDir,
+                p.SourcePath,
+                include,
+                p.Format ?? "source",
+                p.Merge ?? false);
+            WriteRpcOk(id, res, CliNdjsonContext.Default.CliClientRetrieveResultDto);
+            break;
+        }
+
         default:
             WriteRpcError(id, $"Unknown RPC method '{method}'.", "MethodNotFound");
             break;
     }
 }
+
+static string RequireValue(string[] args, ref int index, string flag)
+{
+    if (index + 1 >= args.Length)
+    {
+        throw new ArgumentException($"Missing value after '{flag}'.");
+    }
+
+    return args[++index];
+}
+
+static (string InstanceUrl, string AccessToken) ResolveAuth(
+    string? instanceUrl,
+    string? directToken,
+    string accessTokenEnv,
+    bool tokenFromStdin)
+{
+    string? url = !string.IsNullOrWhiteSpace(instanceUrl)
+        ? instanceUrl.Trim()
+        : Environment.GetEnvironmentVariable("SF_INSTANCE_URL")?.Trim();
+    if (string.IsNullOrEmpty(url))
+    {
+        throw new ArgumentException("Missing instance URL. Provide --instance-url or set SF_INSTANCE_URL.");
+    }
+
+    string? token = directToken;
+    if (string.IsNullOrWhiteSpace(token))
+    {
+        token = tokenFromStdin
+            ? Console.In.ReadLine()?.Trim()
+            : Environment.GetEnvironmentVariable(accessTokenEnv)?.Trim();
+    }
+
+    if (string.IsNullOrWhiteSpace(token))
+    {
+        throw new ArgumentException(
+            tokenFromStdin
+                ? "No access token received on stdin."
+                : $"Missing access token. Set environment variable '{accessTokenEnv}' or pass --access-token-stdin.");
+    }
+
+    return (url, token);
+}
+
+static async Task<CliClientListResultDto> ExecuteClientListAsync(
+    RegistryAccess registry,
+    string instanceUrl,
+    string accessToken,
+    string apiVersion,
+    IReadOnlyList<ListMetadataQuery> queries)
+{
+    var connection = new StaticMetadataConnection(new Uri(instanceUrl), accessToken, apiVersion);
+    using var client = new MetadataApiClient(connection, registry: registry);
+    IReadOnlyList<FileProperties> items = await client.ListMetadataAsync(queries);
+    var dtos = items
+        .OrderBy(i => i.Type, StringComparer.Ordinal)
+        .ThenBy(i => i.FullName, StringComparer.Ordinal)
+        .Select(i => new CliFilePropertiesDto(
+            i.Type,
+            i.FullName,
+            i.FileName,
+            i.Id,
+            i.CreatedDate,
+            i.LastModifiedDate,
+            i.ManageableState,
+            i.NamespacePrefix))
+        .ToList();
+    return new CliClientListResultDto(connection.ApiVersion, dtos.Count, dtos);
+}
+
+static async Task<CliClientDeployResultDto> ExecuteClientDeployAsync(
+    RegistryAccess registry,
+    string instanceUrl,
+    string accessToken,
+    string apiVersion,
+    string targetPath,
+    bool checkOnly,
+    bool useRest,
+    string? testLevelStr,
+    IReadOnlyList<string> runTests,
+    bool ignoreWarnings,
+    bool rollbackOnError,
+    bool useForceIgnore,
+    IReadOnlyList<MetadataMember> includeMembers)
+{
+    TestLevel? testLevel = null;
+    if (!string.IsNullOrEmpty(testLevelStr))
+    {
+        if (!Enum.TryParse(testLevelStr, ignoreCase: true, out TestLevel parsed))
+        {
+            throw new ArgumentException($"Invalid test level '{testLevelStr}'.");
+        }
+
+        testLevel = parsed;
+    }
+
+    ComponentSet? includeSet = includeMembers.Count > 0 ? new ComponentSet(includeMembers, registry) : null;
+    ComponentSet set = ComponentSet.FromSource(new FromSourceOptions
+    {
+        FsPaths = [Path.GetFullPath(targetPath)],
+        Registry = registry,
+        Include = includeSet,
+        UseFsForceIgnore = useForceIgnore
+    });
+    set.ApiVersion = apiVersion;
+    set.SourceApiVersion = apiVersion;
+
+    var connection = new StaticMetadataConnection(new Uri(instanceUrl), accessToken, apiVersion);
+    using var client = new MetadataApiClient(connection, registry: registry);
+    DeployOperationResult result = await client.DeployAsync(
+        set,
+        new DeployOptions
+        {
+            CheckOnly = checkOnly,
+            UseRest = useRest,
+            TestLevel = testLevel,
+            RunTests = runTests.Count > 0 ? runTests : null,
+            IgnoreWarnings = ignoreWarnings,
+            RollbackOnError = rollbackOnError,
+            SinglePackage = true
+        });
+
+    var frDtos = result.GetFileResponses().Select(ToFileResponseDto).ToList();
+    var diagDtos = result.GetDiagnostics()
+        .Select(d => new CliDiagnosticDto(d.Error, d.ProblemType, d.FilePath, d.LineNumber, d.ColumnNumber))
+        .ToList();
+
+    return new CliClientDeployResultDto(
+        result.Status.Id,
+        result.Status.Status.ToString(),
+        result.Status.Success,
+        result.Status.Done,
+        result.Status.CheckOnly,
+        useRest,
+        result.Status.NumberComponentsDeployed,
+        result.Status.NumberComponentsTotal,
+        result.Status.NumberComponentErrors,
+        result.Status.NumberTestsCompleted,
+        result.Status.NumberTestsTotal,
+        result.Status.NumberTestErrors,
+        result.Status.ErrorMessage,
+        frDtos,
+        diagDtos);
+}
+
+static async Task<CliClientRetrieveResultDto> ExecuteClientRetrieveAsync(
+    RegistryAccess registry,
+    string instanceUrl,
+    string accessToken,
+    string apiVersion,
+    string outputDir,
+    string? sourcePath,
+    IReadOnlyList<MetadataMember> includeMembers,
+    string formatStr,
+    bool merge)
+{
+    MetadataFormat targetFormat = formatStr.ToLowerInvariant() switch
+    {
+        "source" or "sfdx" => MetadataFormat.Source,
+        "metadata" or "mdapi" => MetadataFormat.Metadata,
+        _ => throw new ArgumentException($"Invalid format '{formatStr}'. Expected 'source' or 'metadata'.")
+    };
+
+    ComponentSet set;
+    if (!string.IsNullOrEmpty(sourcePath))
+    {
+        ComponentSet? includeSet = includeMembers.Count > 0 ? new ComponentSet(includeMembers, registry) : null;
+        set = ComponentSet.FromSource(new FromSourceOptions
+        {
+            FsPaths = [Path.GetFullPath(sourcePath)],
+            Registry = registry,
+            Include = includeSet,
+            UseFsForceIgnore = true
+        });
+    }
+    else
+    {
+        set = new ComponentSet(includeMembers, registry);
+    }
+
+    set.ApiVersion = apiVersion;
+    set.SourceApiVersion = apiVersion;
+
+    var connection = new StaticMetadataConnection(new Uri(instanceUrl), accessToken, apiVersion);
+    using var client = new MetadataApiClient(connection, registry: registry);
+    RetrieveOperationResult result = await client.RetrieveToDirectoryAsync(
+        set,
+        Path.GetFullPath(outputDir),
+        targetFormat,
+        merge: merge);
+
+    var frDtos = result.GetFileResponses().Select(ToFileResponseDto).ToList();
+    return new CliClientRetrieveResultDto(
+        result.Status.Id,
+        result.Status.Status.ToString(),
+        result.Status.Success,
+        result.Status.Done,
+        result.OutputDirectory,
+        result.ZipBytes?.Length ?? 0,
+        result.WrittenFiles?.Order(StringComparer.Ordinal).ToArray() ?? [],
+        frDtos);
+}
+
+static CliFileResponseDto ToFileResponseDto(FileResponse r) =>
+    new(r.FullName, r.Type, r.State.ToString(), r.FilePath, r.Error, r.ProblemType, r.LineNumber, r.ColumnNumber);
 
 static T DeserializeParams<T>(JsonElement? parameters, JsonTypeInfo<T> typeInfo)
 {
@@ -662,7 +1294,7 @@ static CliConvertResultDto ExecuteConvert(
     var converter = new MetadataConverter(registry);
     ConvertResult result = converter.Convert(set, targetFormat, outputOptions);
     string? base64 = returnBase64 && result.ZipBuffer is not null
-        ? Convert.ToBase64String(result.ZipBuffer)
+        ? System.Convert.ToBase64String(result.ZipBuffer)
         : null;
 
     string[] sortedEntries = result.WrittenFiles.Order(StringComparer.Ordinal).ToArray();
@@ -823,13 +1455,18 @@ static void PrintHelp()
 
         Usage:
           force-sdr --version
-          force-sdr registry lookup <name>
-          force-sdr registry suffix <suffix>
+          force-sdr registry lookup <name> [--preset <name>...]
+          force-sdr registry suffix <suffix> [--preset <name>...]
           force-sdr registry standard-value-sets
-          force-sdr resolve <path> [--no-forceignore] [--expand-children] [--relative-to <baseDir>]
-          force-sdr manifest generate <path> [--api-version 68.0] [--include <Type:FullName>...] [--no-forceignore] [--output <file>]
-          force-sdr manifest parse <package.xml>
-          force-sdr convert <path> --format <metadata|source> [--output-dir <dir> | --output-zip <file> | --base64] [--api-version 68.0] [--include <Type:FullName>...] [--no-forceignore]
+          force-sdr resolve <path> [--no-forceignore] [--expand-children] [--relative-to <baseDir>] [--preset <name>...]
+          force-sdr manifest generate <path> [--api-version 68.0] [--include <Type:FullName>...] [--preset <name>...] [--no-forceignore] [--output <file>]
+          force-sdr manifest parse <package.xml> [--preset <name>...]
+          force-sdr convert <path> --format <metadata|source> [--output-dir <dir> | --output-zip <file> | --base64] [--api-version 68.0] [--include <Type:FullName>...] [--preset <name>...] [--no-forceignore]
+          force-sdr client list --type <Type[:Folder]>... [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0] [--preset <name>...]
+          force-sdr client deploy <path> [--check-only] [--rest] [--test-level <level>] [--run-tests <cls>...] [--ignore-warnings] [--no-rollback] [--include <Type:FullName>...] [--preset <name>...] [--no-forceignore] [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]
+          force-sdr client retrieve --output-dir <dir> [--source-path <path>] [--include <Type:FullName>...] [--format <source|metadata>] [--merge] [--preset <name>...] [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]
           force-sdr stdio
+
+        Presets: decomposeCustomLabels (alias: decomposeCustomLabelsBeta2), decomposePermissionSet (alias: decomposePermissionSetBeta2)
         """);
 }

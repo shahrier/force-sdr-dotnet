@@ -34,6 +34,8 @@ public sealed class MetadataTransformerFactory
             "staticResource" => new StaticResourceMetadataTransformer(_registry, _context),
             "uiBundle" => new UiBundleMetadataTransformer(_registry, _context),
             "profile" => new ProfileMetadataTransformer(_registry, _context),
+            "decomposedLabels" => new DecomposedLabelsTransformer(_registry, _context),
+            "decomposedPermissionSet" => new DecomposedPermissionSetTransformer(_registry, _context),
             _ => throw new NotSupportedException(
                 $"Metadata transformer '{transformerId}' for metadata type '{type.Name}' is not implemented in ForceSdr.")
         };

@@ -59,26 +59,38 @@ public sealed class DecomposedSourceAdapter(
 
             if (triggerIsChild
                 && Type.Children is not null
-                && Type.Children.Types.TryGetValue(childTypeId!, out MetadataType? childType)
-                && childType.UnaddressableWithoutParent != true
-                && childType.IsAddressable != false)
+                && Type.Children.Types.TryGetValue(childTypeId!, out MetadataType? childType))
             {
-                if (strategy is "folderPerType" or "topLevel" || isResolvingSource)
+                if (childType.UnaddressableWithoutParent != true && childType.IsAddressable != false)
                 {
-                    SourceComponent parent = component ?? new SourceComponent(
-                        name: strategy == "folderPerType" ? MetadataPath.BaseName(pathToContent) : pathToContent,
+                    if (strategy is "folderPerType" or "topLevel" || isResolvingSource)
+                    {
+                        SourceComponent parent = component ?? new SourceComponent(
+                            name: strategy == "folderPerType" ? MetadataPath.BaseName(pathToContent) : pathToContent,
+                            type: Type,
+                            tree: Tree,
+                            forceIgnore: ForceIgnore);
+                        parent.Content = pathToContent;
+
+                        return new SourceComponent(
+                            name: metaXml.FullName,
+                            type: childType,
+                            tree: Tree,
+                            forceIgnore: ForceIgnore,
+                            xml: trigger,
+                            parent: parent);
+                    }
+                }
+                else if (component is null && childType.IsAddressable == false)
+                {
+                    // For presets like decomposePermissionSet where child files are non-addressable,
+                    // return the parent component even if the root .permissionset-meta.xml is absent.
+                    return new SourceComponent(
+                        name: MetadataPath.BaseName(pathToContent),
                         type: Type,
                         tree: Tree,
-                        forceIgnore: ForceIgnore);
-                    parent.Content = pathToContent;
-
-                    return new SourceComponent(
-                        name: metaXml.FullName,
-                        type: childType,
-                        tree: Tree,
                         forceIgnore: ForceIgnore,
-                        xml: trigger,
-                        parent: parent);
+                        content: pathToContent);
                 }
             }
             else if (component is null)

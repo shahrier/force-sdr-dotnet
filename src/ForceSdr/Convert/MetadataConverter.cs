@@ -113,6 +113,8 @@ public sealed class MetadataConverter
         {
             AddWrites(pending, DecomposedMetadataTransformer.FinalizeRecomposition(context), allowAbsolutePaths: false);
             AddWrites(pending, ProfileMetadataTransformer.FinalizeProfileMetadata(context), allowAbsolutePaths: false);
+            AddWrites(pending, DecomposedLabelsTransformer.FinalizeDecomposedLabels(context), allowAbsolutePaths: false);
+            AddWrites(pending, DecomposedPermissionSetTransformer.FinalizeDecomposedPermissionSets(context), allowAbsolutePaths: false);
         }
         else if (isMerge)
         {

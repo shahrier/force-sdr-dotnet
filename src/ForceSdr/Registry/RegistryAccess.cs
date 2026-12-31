@@ -51,6 +51,24 @@ public sealed class RegistryAccess
     public StandardValueSetRegistry StandardValueSets { get; }
 
     /// <summary>
+    /// Creates a <see cref="RegistryAccess"/> with the specified GA <c>sourceBehaviorOptions</c> presets applied
+    /// over the embedded default registry.
+    /// </summary>
+    public static RegistryAccess WithPresets(params string[] presetNames) =>
+        new(
+            RegistryPresets.GetEffectiveRegistry(DefaultRegistry.Value, presetNames),
+            DefaultStandardValueSets.Value);
+
+    /// <summary>
+    /// Creates a <see cref="RegistryAccess"/> loading any <c>sourceBehaviorOptions</c> presets declared in the
+    /// nearest ancestor <c>sfdx-project.json</c>.
+    /// </summary>
+    public static RegistryAccess FromProjectDirectory(string projectDirectory) =>
+        new(
+            RegistryPresets.GetEffectiveRegistry(DefaultRegistry.Value, presetNames: null, projectDirectory),
+            DefaultStandardValueSets.Value);
+
+    /// <summary>
     /// Queries a metadata type by its case-insensitive name or ID, resolving child types and aliases.
     /// Throws <see cref="MissingMetadataTypeException"/> if the type is not defined.
     /// </summary>

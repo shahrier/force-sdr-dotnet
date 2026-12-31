@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using ForceSdr.Registry;
 using ForceSdr.Resolve;
 
 namespace ForceSdr.Convert;
@@ -58,6 +59,26 @@ internal sealed class ProfileSourceMergeEntry(SourceComponent incomingComponent,
 }
 
 /// <summary>
+/// Tracks decomposed <c>CustomLabel</c> files during Source -> Metadata recomposition.
+/// </summary>
+internal sealed class DecomposedLabelsState
+{
+    public MetadataType? CustomLabelsType { get; set; }
+
+    public OrderedDictionary<string, XElement> CustomLabelByFullName { get; } = new(StringComparer.Ordinal);
+}
+
+/// <summary>
+/// Tracks decomposed <c>PermissionSet</c> fragments during Source -> Metadata recomposition.
+/// </summary>
+internal sealed class DecomposedPermissionSetState
+{
+    public MetadataType? PermissionSetType { get; set; }
+
+    public OrderedDictionary<string, List<XElement>> ParentToChildren { get; } = new(StringComparer.Ordinal);
+}
+
+/// <summary>
 /// Mutable transaction state shared across transformers during a single <see cref="MetadataConverter"/> run.
 /// </summary>
 public sealed class ConvertContext
@@ -65,6 +86,10 @@ public sealed class ConvertContext
     internal OrderedDictionary<string, RecompositionEntry> Recomposition { get; } = new(StringComparer.Ordinal);
 
     internal NonDecompositionState NonDecomposition { get; } = new();
+
+    internal DecomposedLabelsState DecomposedLabels { get; } = new();
+
+    internal DecomposedPermissionSetState DecomposedPermissionSet { get; } = new();
 
     internal OrderedDictionary<string, ProfileMetadataEntry> ProfileMetadata { get; } = new(StringComparer.Ordinal);
 
