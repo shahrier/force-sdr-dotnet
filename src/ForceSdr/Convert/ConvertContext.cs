@@ -34,6 +34,30 @@ internal sealed class ProfileMetadataEntry(SourceComponent component)
 }
 
 /// <summary>
+/// Mutable local fragment state for MDAPI -> Source <c>Profile</c> merge conversion.
+/// </summary>
+internal sealed class ProfileSourceFragment(SourceComponent component, XElement profile)
+{
+    public SourceComponent Component { get; } = component;
+
+    public XElement Profile { get; } = profile;
+
+    public bool Touched { get; set; }
+}
+
+/// <summary>
+/// Tracks an incoming MDAPI <c>Profile</c> and all local source fragments participating in merge conversion.
+/// </summary>
+internal sealed class ProfileSourceMergeEntry(SourceComponent incomingComponent, XElement incomingProfile)
+{
+    public SourceComponent IncomingComponent { get; } = incomingComponent;
+
+    public XElement IncomingProfile { get; } = incomingProfile;
+
+    public OrderedDictionary<string, ProfileSourceFragment> Locals { get; } = new(StringComparer.Ordinal);
+}
+
+/// <summary>
 /// Mutable transaction state shared across transformers during a single <see cref="MetadataConverter"/> run.
 /// </summary>
 public sealed class ConvertContext
@@ -43,6 +67,8 @@ public sealed class ConvertContext
     internal NonDecompositionState NonDecomposition { get; } = new();
 
     internal OrderedDictionary<string, ProfileMetadataEntry> ProfileMetadata { get; } = new(StringComparer.Ordinal);
+
+    internal OrderedDictionary<string, ProfileSourceMergeEntry> ProfileSourceMerge { get; } = new(StringComparer.Ordinal);
 
     internal Dictionary<string, XElement> ParentXmlCache { get; } = new(StringComparer.Ordinal);
 }

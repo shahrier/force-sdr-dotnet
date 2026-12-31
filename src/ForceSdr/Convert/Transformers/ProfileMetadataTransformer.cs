@@ -24,6 +24,24 @@ public sealed class ProfileMetadataTransformer(RegistryAccess registry, ConvertC
         "userLicense"
     };
 
+    private static readonly Dictionary<string, string> IdentityFields = new(StringComparer.Ordinal)
+    {
+        ["applicationVisibilities"] = "application",
+        ["categoryGroupVisibilities"] = "dataCategoryGroup",
+        ["classAccesses"] = "apexClass",
+        ["customMetadataTypeAccesses"] = "name",
+        ["customPermissions"] = "name",
+        ["customSettingAccesses"] = "name",
+        ["externalDataSourceAccesses"] = "externalDataSource",
+        ["fieldPermissions"] = "field",
+        ["flowAccesses"] = "flow",
+        ["objectPermissions"] = "object",
+        ["pageAccesses"] = "apexPage",
+        ["recordTypeVisibilities"] = "recordType",
+        ["tabVisibilities"] = "tab",
+        ["userPermissions"] = "name"
+    };
+
     public override IReadOnlyList<WriteInfo> ToMetadataFormat(SourceComponent component)
     {
         string output = GetXmlDestination(MetadataFormat.Metadata, component);
@@ -56,6 +74,40 @@ public sealed class ProfileMetadataTransformer(RegistryAccess registry, ConvertC
     public override IReadOnlyList<WriteInfo> ToSourceFormat(SourceComponent component) =>
         base.ToSourceFormat(component);
 
+    public override IReadOnlyList<WriteInfo> ToSourceFormat(
+        SourceComponent component,
+        SourceComponent? mergeWith,
+        ComponentSet? mergeSet)
+    {
+        if (mergeSet is null || mergeWith is null)
+        {
+            return base.ToSourceFormat(component, mergeWith, mergeSet);
+        }
+
+        if (string.IsNullOrEmpty(component.Xml))
+        {
+            throw new ConversionException(
+                $"SourceComponent {component.FullName} (metadata type = {component.Type.Name}) does not have an associated metadata xml to parse");
+        }
+
+        if (!Context.ProfileSourceMerge.TryGetValue(component.FullName, out ProfileSourceMergeEntry? state))
+        {
+            using Stream incomingStream = component.Tree.OpenRead(component.Xml);
+            XDocument incomingDoc = MetadataXmlSerializer.LoadDocument(incomingStream);
+            XElement incomingRoot = incomingDoc.Root ?? new XElement(MetadataNs + "Profile");
+            state = new ProfileSourceMergeEntry(component, incomingRoot);
+            Context.ProfileSourceMerge[component.FullName] = state;
+        }
+
+        RegisterLocalFragment(state, mergeWith);
+        foreach (SourceComponent sibling in mergeSet.GetSourceComponents(new MetadataMember(component.FullName, component.Type.Name)))
+        {
+            RegisterLocalFragment(state, sibling);
+        }
+
+        return [];
+    }
+
     internal static IReadOnlyList<WriteInfo> FinalizeProfileMetadata(ConvertContext context)
     {
         var writes = new List<WriteInfo>(context.ProfileMetadata.Count);
@@ -67,6 +119,214 @@ public sealed class ProfileMetadataTransformer(RegistryAccess registry, ConvertC
         }
 
         return writes;
+    }
+
+    internal static IReadOnlyList<WriteInfo> FinalizeProfileSourceMerge(ConvertContext context, string defaultDirectory)
+    {
+        var writes = new List<WriteInfo>();
+
+        foreach (ProfileSourceMergeEntry state in context.ProfileSourceMerge.Values)
+        {
+            string defaultOutput = Path.GetFullPath(Path.Combine(
+                defaultDirectory,
+                GetXmlDestination(MetadataFormat.Source, state.IncomingComponent)));
+
+            var fragments = state.Locals.Values.ToList();
+            ProfileSourceFragment? defaultFragment = null;
+
+            if (File.Exists(defaultOutput))
+            {
+                defaultFragment = fragments.FirstOrDefault(f =>
+                    !string.IsNullOrEmpty(f.Component.Xml)
+                    && string.Equals(Path.GetFullPath(f.Component.Xml), defaultOutput, StringComparison.Ordinal));
+                if (defaultFragment is null)
+                {
+                    var fsTree = new FileSystemTreeContainer();
+                    using Stream existingStream = fsTree.OpenRead(defaultOutput);
+                    XDocument existingDoc = MetadataXmlSerializer.LoadDocument(existingStream);
+                    var defaultComponent = new SourceComponent(
+                        state.IncomingComponent.FullName,
+                        state.IncomingComponent.Type,
+                        fsTree,
+                        xml: defaultOutput);
+                    defaultFragment = new ProfileSourceFragment(
+                        defaultComponent,
+                        existingDoc.Root ?? new XElement(MetadataNs + "Profile"));
+                    fragments.Add(defaultFragment);
+                }
+            }
+
+            foreach (XElement incomingEntry in state.IncomingProfile.Elements())
+            {
+                string tag = incomingEntry.Name.LocalName;
+                var owners = fragments
+                    .Where(f => f.Profile.Elements().Any(local =>
+                        string.Equals(local.Name.LocalName, tag, StringComparison.Ordinal)
+                        && EntriesMatch(tag, local, incomingEntry)))
+                    .ToList();
+
+                if (owners.Count > 0)
+                {
+                    foreach (ProfileSourceFragment owner in owners)
+                    {
+                        ReplaceEntry(owner, tag, incomingEntry);
+                    }
+                }
+                else
+                {
+                    if (defaultFragment is null)
+                    {
+                        var defaultComponent = new SourceComponent(
+                            state.IncomingComponent.FullName,
+                            state.IncomingComponent.Type,
+                            new FileSystemTreeContainer(),
+                            xml: defaultOutput);
+                        defaultFragment = new ProfileSourceFragment(defaultComponent, new XElement(MetadataNs + "Profile"));
+                        fragments.Add(defaultFragment);
+                    }
+
+                    AppendEntry(defaultFragment, tag, incomingEntry);
+                }
+            }
+
+            foreach (ProfileSourceFragment touched in fragments.Where(f => f.Touched))
+            {
+                CopyRootAttributes(touched.Profile, state.IncomingProfile);
+                if (!string.IsNullOrEmpty(touched.Component.Xml))
+                {
+                    writes.Add(WriteInfo.FromUtf8(
+                        touched.Component.Xml,
+                        MetadataXmlSerializer.FormatDocument(touched.Profile)));
+                }
+            }
+        }
+
+        return writes;
+    }
+
+    private static void RegisterLocalFragment(ProfileSourceMergeEntry state, SourceComponent localComponent)
+    {
+        if (string.IsNullOrEmpty(localComponent.Xml))
+        {
+            return;
+        }
+
+        string resolved = Path.GetFullPath(localComponent.Xml);
+        if (state.Locals.ContainsKey(resolved))
+        {
+            return;
+        }
+
+        using Stream stream = localComponent.Tree.OpenRead(localComponent.Xml);
+        XDocument doc = MetadataXmlSerializer.LoadDocument(stream);
+        XElement root = doc.Root ?? new XElement(MetadataNs + "Profile");
+        state.Locals[resolved] = new ProfileSourceFragment(localComponent, root);
+    }
+
+    private static string? GetEntryIdentity(string tag, XElement entry)
+    {
+        if (SingletonTags.Contains(tag))
+        {
+            return tag;
+        }
+
+        if (string.Equals(tag, "layoutAssignments", StringComparison.Ordinal))
+        {
+            string? recordType = MetadataXmlSerializer.GetDirectChildValue(entry, "recordType");
+            if (recordType is not null)
+            {
+                return $"recordType:{recordType}";
+            }
+
+            string? layout = MetadataXmlSerializer.GetDirectChildValue(entry, "layout");
+            if (layout is not null)
+            {
+                int dash = layout.IndexOf('-');
+                string sobject = dash >= 0 ? layout[..dash] : layout;
+                return $"default:{sobject}";
+            }
+
+            return null;
+        }
+
+        if (string.Equals(tag, "loginIpRanges", StringComparison.Ordinal))
+        {
+            string? startAddress = MetadataXmlSerializer.GetDirectChildValue(entry, "startAddress");
+            string? endAddress = MetadataXmlSerializer.GetDirectChildValue(entry, "endAddress");
+            return startAddress is not null && endAddress is not null
+                ? $"{startAddress}:{endAddress}"
+                : null;
+        }
+
+        if (string.Equals(tag, "profileActionOverrides", StringComparison.Ordinal))
+        {
+            string actionName = MetadataXmlSerializer.GetDirectChildValue(entry, "actionName") ?? string.Empty;
+            string formFactor = MetadataXmlSerializer.GetDirectChildValue(entry, "formFactor") ?? string.Empty;
+            string pageOrSobject = MetadataXmlSerializer.GetDirectChildValue(entry, "pageOrSobjectType") ?? string.Empty;
+            string recordType = MetadataXmlSerializer.GetDirectChildValue(entry, "recordType") ?? string.Empty;
+            return $"{actionName}:{formFactor}:{pageOrSobject}:{recordType}";
+        }
+
+        if (IdentityFields.TryGetValue(tag, out string? field))
+        {
+            return MetadataXmlSerializer.GetDirectChildValue(entry, field);
+        }
+
+        return null;
+    }
+
+    private static bool EntriesMatch(string tag, XElement local, XElement incoming)
+    {
+        string? localId = GetEntryIdentity(tag, local);
+        string? incomingId = GetEntryIdentity(tag, incoming);
+        if (localId is not null && incomingId is not null)
+        {
+            return string.Equals(localId, incomingId, StringComparison.Ordinal);
+        }
+
+        return string.Equals(ComputeStableElementKey(local), ComputeStableElementKey(incoming), StringComparison.Ordinal);
+    }
+
+    private static void ReplaceEntry(ProfileSourceFragment fragment, string tag, XElement incoming)
+    {
+        string incomingKey = ComputeStableElementKey(incoming);
+        foreach (XElement existing in fragment.Profile.Elements().ToList())
+        {
+            if (!string.Equals(existing.Name.LocalName, tag, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!EntriesMatch(tag, existing, incoming))
+            {
+                continue;
+            }
+
+            if (!string.Equals(ComputeStableElementKey(existing), incomingKey, StringComparison.Ordinal))
+            {
+                existing.ReplaceWith(MetadataXmlSerializer.NormalizeElement(incoming, isRoot: false));
+                fragment.Touched = true;
+            }
+        }
+    }
+
+    private static void AppendEntry(ProfileSourceFragment fragment, string tag, XElement incoming)
+    {
+        XElement normalized = MetadataXmlSerializer.NormalizeElement(incoming, isRoot: false);
+        if (SingletonTags.Contains(tag))
+        {
+            XElement? existing = fragment.Profile.Elements()
+                .FirstOrDefault(e => string.Equals(e.Name.LocalName, tag, StringComparison.Ordinal));
+            if (existing is not null)
+            {
+                existing.ReplaceWith(normalized);
+                fragment.Touched = true;
+                return;
+            }
+        }
+
+        fragment.Profile.Add(normalized);
+        fragment.Touched = true;
     }
 
     private static XElement MergeProfiles(List<(SourceComponent Component, XElement ProfileRoot)> profiles)

@@ -37,7 +37,7 @@
 
 ## Layer 4 — `Convert` (`src/ForceSdr/Convert`) — Implemented
 
-- Bidirectional Source Format <-> Metadata API (MDAPI) conversion writing either to disk or directly into a `System.IO.Compression.ZipArchive` (or in-memory `ZipBuffer`).
+- Bidirectional Source Format <-> Metadata API (MDAPI) conversion writing to disk, into a `System.IO.Compression.ZipArchive` (or in-memory `ZipBuffer`), or in-place `ConvertOutputType.Merge` (`mergeWith`) across split package directories (including `CustomLabels` and multi-fragment `Profile` merging).
 - **Implemented transformers (6):**
   1. `DefaultMetadataTransformer`
   2. `DecomposedMetadataTransformer` (`CustomObject` decomposition & recomposition)
@@ -49,10 +49,10 @@
 
 ## Layer 5 — `Client` (`src/ForceSdr/Client`) — Implemented
 
-- Minimal Metadata API SOAP 1.1 client over `System.Net.Http.HttpClient` with DTD-prohibited `XmlReader` parsing and zero third-party dependencies:
+- Minimal Metadata API SOAP 1.1 + REST deploy client over `System.Net.Http.HttpClient` with DTD-prohibited `XmlReader` parsing, `System.Text.Json` source generation, and zero third-party dependencies:
   - `ListMetadataAsync` (auto-batches into Salesforce's 3-query-per-call limit)
-  - `StartRetrieveAsync` / `CheckRetrieveStatusAsync` / `RetrieveAsync` / `RetrieveToDirectoryAsync` (safe ZIP extraction & MDAPI → Source conversion)
-  - `StartDeployAsync` / `CheckDeployStatusAsync` / `CancelDeployAsync` / `DeployRecentValidationAsync` / `DeployAsync` (full `DeployDetails`, `RunTestResult`, and `DeployDiagnosticParser`)
+  - `StartRetrieveAsync` / `CheckRetrieveStatusAsync` / `RetrieveAsync` / `RetrieveToDirectoryAsync` (safe ZIP extraction, MDAPI → Source conversion, and `merge: true` in-place updates)
+  - `StartDeployAsync` / `CheckDeployStatusAsync` / `CancelDeployAsync` / `DeployRecentValidationAsync` / `DeployAsync` (SOAP and multipart REST deploy via `DeployOptions.UseRest`, full `DeployDetails`, `RunTestResult`, `DeployDiagnosticParser`, and `FileResponseBuilder`)
 - Idiomatic .NET contracts: `async`/`await`, `CancellationToken`, `IProgress<T>`, transient retry backoff, token redaction in errors, and typed diagnostic/result records.
 - Version-gated rules matching upstream SDR `13.18.0`: `RunRelevantTests >= 66.0` and JWT SOAP access tokens `>= 68.0`.
 - Auth tokens are passed in via `IMetadataConnection` / `StaticMetadataConnection` (string or delegate) so `ForceSdr` stays decoupled from OAuth / `sf` CLI token storage.
@@ -81,3 +81,4 @@ To guarantee parity with official Salesforce behavior without guessing edge case
 - **Milestone 3 (Done):** Layer 3 (`Collections` / `ComponentSet` + `PackageManifest` + `ManifestResolver` with API `68.0` baseline) + `force-sdr manifest` (`generate` / `parse`), verified 1:1 in `CollectionsParityTests`.
 - **Milestone 4 (Done):** Layer 4 (`Convert` / Source <-> MDAPI + ZIP + 6 core transformers) + `force-sdr convert` and `force-sdr stdio` JSON-RPC sidecar mode, verified 1:1 in `ConvertParityTests`.
 - **Milestone 5 (Done):** Layer 5 (`Client` / minimal Metadata API SOAP client over `HttpClient`, unit-tested with mock HTTP + version-gated guards for `RunRelevantTests >= 66.0` and JWT SOAP `>= 68.0`).
+- **Milestone 6 (Done):** Upstream parity gaps — `FileResponseBuilder` (`GetFileResponses()` on deploy & retrieve), multipart REST Metadata deploy (`deployRest`, REST `checkDeployStatus`, REST `deployRecentValidation`), and `ConvertOutputType.Merge` / `mergeWith` across all 6 transformers and `RetrieveToDirectoryAsync` (`merge: true`). `DigitalExperience` deferred to a later release.

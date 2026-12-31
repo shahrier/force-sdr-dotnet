@@ -80,6 +80,8 @@ public sealed record DeployOptions
     public bool? SinglePackage { get; init; }
 
     public TestLevel? TestLevel { get; init; }
+
+    public bool UseRest { get; init; }
 }
 
 public sealed record DeployMessage(
@@ -204,6 +206,16 @@ public sealed record DeployStatus(
     IReadOnlyList<DeployNotification> Notifications,
     IReadOnlyList<DeployExtensionResult> DeployExtensionResults);
 
+public sealed record FileResponse(
+    string FullName,
+    string Type,
+    ComponentStatus State,
+    string? FilePath = null,
+    string? Error = null,
+    string? ProblemType = null,
+    int? LineNumber = null,
+    int? ColumnNumber = null);
+
 public sealed record ComponentDiagnostic(
     string Error,
     string ProblemType,
@@ -217,6 +229,9 @@ public sealed record DeployOperationResult(
     int ZipSize,
     int? ZipFileCount)
 {
+    public IReadOnlyList<FileResponse> GetFileResponses(string? projectDirectory = null) =>
+        FileResponseBuilder.BuildDeployFileResponses(Status, Components, projectDirectory);
+
     public IReadOnlyList<ComponentDiagnostic> GetDiagnostics()
     {
         IReadOnlyList<DeployMessage>? failures = Status.Details?.ComponentFailures;
@@ -283,7 +298,13 @@ public sealed record RetrieveOperationResult(
     RetrieveStatus Status,
     byte[]? ZipBytes,
     string? OutputDirectory = null,
-    IReadOnlyList<string>? WrittenFiles = null);
+    IReadOnlyList<string>? WrittenFiles = null,
+    ComponentSet? RetrievedComponents = null,
+    ComponentSet? LocalComponents = null)
+{
+    public IReadOnlyList<FileResponse> GetFileResponses() =>
+        FileResponseBuilder.BuildRetrieveFileResponses(Status, RetrievedComponents, LocalComponents);
+}
 
 public sealed record PollingOptions
 {

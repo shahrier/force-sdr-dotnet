@@ -543,4 +543,266 @@ public sealed class ConvertUnitTests
         Assert.Contains("uiBundles/demo/ui-bundle.json", result.WrittenFiles);
         Assert.Contains("uiBundles/demo/mcp-resources.json", result.WrittenFiles);
     }
+
+    [Fact]
+    public void MergeConvert_UpdatesApexLwcStaticResourceAndDecomposedObjectInPlaceWithoutClobberingParent()
+    {
+        string tmp = Path.Combine(Path.GetTempPath(), $"force-sdr-merge-core-{Guid.NewGuid():N}");
+        try
+        {
+            string localPkg = Path.Combine(tmp, "pkg-custom");
+            string defaultDir = Path.Combine(tmp, "force-app");
+            Directory.CreateDirectory(defaultDir);
+
+            // Local files in a non-default package directory
+            string clsPath = Path.Combine(localPkg, "classes", "Sample.cls");
+            Directory.CreateDirectory(Path.GetDirectoryName(clsPath)!);
+            File.WriteAllText(clsPath, "public class Sample { /* v1 */ }");
+            File.WriteAllText(Path.Combine(localPkg, "classes", "Sample.cls-meta.xml"),
+                "<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\"><apiVersion>68.0</apiVersion><status>Active</status></ApexClass>");
+
+            string lwcJs = Path.Combine(localPkg, "lwc", "card", "card.js");
+            Directory.CreateDirectory(Path.GetDirectoryName(lwcJs)!);
+            File.WriteAllText(lwcJs, "// v1");
+            File.WriteAllText(Path.Combine(localPkg, "lwc", "card", "card.js-meta.xml"),
+                "<LightningComponentBundle xmlns=\"http://soap.sforce.com/2006/04/metadata\"><apiVersion>68.0</apiVersion></LightningComponentBundle>");
+
+            string srPng = Path.Combine(localPkg, "staticresources", "logo.png");
+            Directory.CreateDirectory(Path.GetDirectoryName(srPng)!);
+            File.WriteAllBytes(srPng, [0x01, 0x02]);
+            File.WriteAllText(Path.Combine(localPkg, "staticresources", "logo.resource-meta.xml"),
+                "<StaticResource xmlns=\"http://soap.sforce.com/2006/04/metadata\"><cacheControl>Public</cacheControl><contentType>image/png</contentType></StaticResource>");
+
+            string objXml = Path.Combine(localPkg, "objects", "Box__c", "Box__c.object-meta.xml");
+            string fieldXml = Path.Combine(localPkg, "objects", "Box__c", "fields", "Width__c.field-meta.xml");
+            Directory.CreateDirectory(Path.GetDirectoryName(fieldXml)!);
+            File.WriteAllText(objXml, "<CustomObject xmlns=\"http://soap.sforce.com/2006/04/metadata\"><label>Box</label><pluralLabel>Boxes</pluralLabel></CustomObject>");
+            File.WriteAllText(fieldXml, "<CustomField xmlns=\"http://soap.sforce.com/2006/04/metadata\"><fullName>Width__c</fullName><label>Old Width</label><type>Number</type></CustomField>");
+
+            var registry = new RegistryAccess();
+            ComponentSet localSet = ComponentSet.FromSource(new FromSourceOptions
+            {
+                FsPaths = [localPkg],
+                Registry = registry,
+                UseFsForceIgnore = false
+            });
+
+            // Incoming MDAPI virtual tree (Box__c contains ONLY field, no object-level tags)
+            VirtualTreeContainer mdapiTree = VirtualTreeContainer.FromFiles(new Dictionary<string, byte[]>
+            {
+                ["/md/classes/Sample.cls"] = Encoding.UTF8.GetBytes("public class Sample { /* v2 */ }"),
+                ["/md/classes/Sample.cls-meta.xml"] = Encoding.UTF8.GetBytes("<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\"><apiVersion>68.0</apiVersion><status>Active</status></ApexClass>"),
+                ["/md/lwc/card/card.js"] = Encoding.UTF8.GetBytes("// v2"),
+                ["/md/lwc/card/card.js-meta.xml"] = Encoding.UTF8.GetBytes("<LightningComponentBundle xmlns=\"http://soap.sforce.com/2006/04/metadata\"><apiVersion>68.0</apiVersion></LightningComponentBundle>"),
+                ["/md/staticresources/logo.resource"] = [0x0A, 0x0B, 0x0C],
+                ["/md/staticresources/logo.resource-meta.xml"] = Encoding.UTF8.GetBytes("<StaticResource xmlns=\"http://soap.sforce.com/2006/04/metadata\"><cacheControl>Public</cacheControl><contentType>image/png</contentType></StaticResource>"),
+                ["/md/objects/Box__c.object"] = Encoding.UTF8.GetBytes(
+                    "<CustomObject xmlns=\"http://soap.sforce.com/2006/04/metadata\"><fields><fullName>Width__c</fullName><label>New Width</label><type>Number</type></fields></CustomObject>")
+            });
+
+            ComponentSet incomingSet = ComponentSet.FromSource(new FromSourceOptions
+            {
+                FsPaths = ["/md"],
+                Tree = mdapiTree,
+                Registry = registry,
+                UseFsForceIgnore = false
+            });
+
+            var converter = new MetadataConverter(registry);
+            converter.Convert(incomingSet, MetadataFormat.Source, new ConvertOutputOptions
+            {
+                Type = ConvertOutputType.Merge,
+                DefaultDirectory = defaultDir,
+                MergeWith = localSet
+            });
+
+            Assert.Contains("v2", File.ReadAllText(clsPath), StringComparison.Ordinal);
+            Assert.Contains("v2", File.ReadAllText(lwcJs), StringComparison.Ordinal);
+            Assert.Equal([0x0A, 0x0B, 0x0C], File.ReadAllBytes(srPng));
+            Assert.Contains("New Width", File.ReadAllText(fieldXml), StringComparison.Ordinal);
+            // Local parent CustomObject meta file must NOT be clobbered by empty incoming parent!
+            Assert.Contains("<pluralLabel>Boxes</pluralLabel>", File.ReadAllText(objXml), StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(tmp))
+            {
+                Directory.Delete(tmp, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void MergeConvert_CustomLabelsPreservesUntouchedLabelsAndRoutesAcrossSplitPackages()
+    {
+        string tmp = Path.Combine(Path.GetTempPath(), $"force-sdr-merge-labels-{Guid.NewGuid():N}");
+        try
+        {
+            string pkgA = Path.Combine(tmp, "pkg-a", "labels");
+            string defaultDir = Path.Combine(tmp, "force-app");
+            Directory.CreateDirectory(pkgA);
+            Directory.CreateDirectory(defaultDir);
+
+            string labelsA = Path.Combine(pkgA, "CustomLabels.labels-meta.xml");
+            File.WriteAllText(labelsA,
+                """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <CustomLabels xmlns="http://soap.sforce.com/2006/04/metadata">
+                    <labels><fullName>Keep_Me</fullName><value>Untouched</value></labels>
+                    <labels><fullName>Update_Me</fullName><value>Old</value></labels>
+                </CustomLabels>
+                """);
+
+            var registry = new RegistryAccess();
+            ComponentSet localSet = ComponentSet.FromSource(new FromSourceOptions
+            {
+                FsPaths = [Path.Combine(tmp, "pkg-a")],
+                Registry = registry,
+                UseFsForceIgnore = false
+            });
+
+            VirtualTreeContainer mdapiTree = VirtualTreeContainer.FromTextFiles(new Dictionary<string, string>
+            {
+                ["/md/labels/CustomLabels.labels"] =
+                    """
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <CustomLabels xmlns="http://soap.sforce.com/2006/04/metadata">
+                        <labels><fullName>Update_Me</fullName><value>New</value></labels>
+                        <labels><fullName>Brand_New</fullName><value>Added</value></labels>
+                    </CustomLabels>
+                    """
+            });
+            ComponentSet incomingSet = ComponentSet.FromSource(new FromSourceOptions
+            {
+                FsPaths = ["/md"],
+                Tree = mdapiTree,
+                Registry = registry,
+                UseFsForceIgnore = false
+            });
+
+            var converter = new MetadataConverter(registry);
+            converter.Convert(incomingSet, MetadataFormat.Source, new ConvertOutputOptions
+            {
+                Type = ConvertOutputType.Merge,
+                DefaultDirectory = defaultDir,
+                MergeWith = localSet
+            });
+
+            string updatedPkgA = File.ReadAllText(labelsA);
+            Assert.Contains("<value>Untouched</value>", updatedPkgA, StringComparison.Ordinal);
+            Assert.Contains("<value>New</value>", updatedPkgA, StringComparison.Ordinal);
+            Assert.DoesNotContain("Brand_New", updatedPkgA, StringComparison.Ordinal);
+
+            string defaultLabels = Path.Combine(defaultDir, "main", "default", "labels", "CustomLabels.labels-meta.xml");
+            Assert.True(File.Exists(defaultLabels));
+            Assert.Contains("Brand_New", File.ReadAllText(defaultLabels), StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(tmp))
+            {
+                Directory.Delete(tmp, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void MergeConvert_MultiFragmentProfilesUpdatesOwningFragmentAndRoutesNewEntriesToDefault()
+    {
+        string tmp = Path.Combine(Path.GetTempPath(), $"force-sdr-merge-prof-{Guid.NewGuid():N}");
+        try
+        {
+            string pkgA = Path.Combine(tmp, "pkg-a", "profiles");
+            string defaultDir = Path.Combine(tmp, "force-app");
+            Directory.CreateDirectory(pkgA);
+            Directory.CreateDirectory(defaultDir);
+
+            string profA = Path.Combine(pkgA, "Ops.profile-meta.xml");
+            File.WriteAllText(profA,
+                """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <Profile xmlns="http://soap.sforce.com/2006/04/metadata">
+                    <classAccesses>
+                        <apexClass>Alpha</apexClass>
+                        <enabled>false</enabled>
+                    </classAccesses>
+                    <layoutAssignments>
+                        <layout>Account-Old Layout</layout>
+                    </layoutAssignments>
+                </Profile>
+                """);
+
+            var registry = new RegistryAccess();
+            ComponentSet localSet = ComponentSet.FromSource(new FromSourceOptions
+            {
+                FsPaths = [Path.Combine(tmp, "pkg-a")],
+                Registry = registry,
+                UseFsForceIgnore = false
+            });
+
+            VirtualTreeContainer mdapiTree = VirtualTreeContainer.FromTextFiles(new Dictionary<string, string>
+            {
+                ["/md/profiles/Ops.profile"] =
+                    """
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <Profile xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+                        <classAccesses>
+                            <apexClass>Alpha</apexClass>
+                            <enabled>true</enabled>
+                        </classAccesses>
+                        <classAccesses>
+                            <apexClass>Gamma</apexClass>
+                            <enabled>true</enabled>
+                        </classAccesses>
+                        <layoutAssignments>
+                            <layout>Account-New Layout</layout>
+                        </layoutAssignments>
+                    </Profile>
+                    """
+            });
+            ComponentSet incomingSet = ComponentSet.FromSource(new FromSourceOptions
+            {
+                FsPaths = ["/md"],
+                Tree = mdapiTree,
+                Registry = registry,
+                UseFsForceIgnore = false
+            });
+
+            var converter = new MetadataConverter(registry);
+            converter.Convert(incomingSet, MetadataFormat.Source, new ConvertOutputOptions
+            {
+                Type = ConvertOutputType.Merge,
+                DefaultDirectory = defaultDir,
+                MergeWith = localSet
+            });
+
+            string updatedA = File.ReadAllText(profA);
+            Assert.Contains("<enabled>true</enabled>", updatedA, StringComparison.Ordinal);
+            Assert.Contains("Account-New Layout", updatedA, StringComparison.Ordinal);
+            Assert.Contains("xmlns:xsi", updatedA, StringComparison.Ordinal);
+            Assert.DoesNotContain("Gamma", updatedA, StringComparison.Ordinal);
+
+            string defaultProf = Path.Combine(defaultDir, "main", "default", "profiles", "Ops.profile-meta.xml");
+            Assert.True(File.Exists(defaultProf));
+            Assert.Contains("Gamma", File.ReadAllText(defaultProf), StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(tmp))
+            {
+                Directory.Delete(tmp, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void MergeConvert_ThrowsWhenTargetFormatIsMetadata()
+    {
+        var converter = new MetadataConverter();
+        Assert.Throws<ConversionException>(() =>
+            converter.Convert(
+                new ComponentSet(),
+                MetadataFormat.Metadata,
+                new ConvertOutputOptions { Type = ConvertOutputType.Merge, DefaultDirectory = Path.GetTempPath() }));
+    }
 }

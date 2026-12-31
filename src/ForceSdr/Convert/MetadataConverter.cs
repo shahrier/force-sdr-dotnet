@@ -32,6 +32,11 @@ public sealed class MetadataConverter
         ArgumentNullException.ThrowIfNull(components);
         ArgumentNullException.ThrowIfNull(output);
 
+        if (output.Type == ConvertOutputType.Merge && targetFormat == MetadataFormat.Metadata)
+        {
+            throw new ConversionException("Merge convert for metadata target format currently unsupported");
+        }
+
         if (!string.IsNullOrEmpty(output.PackageName))
         {
             components.FullName = output.PackageName;
@@ -40,6 +45,21 @@ public sealed class MetadataConverter
         var context = new ConvertContext();
         var factory = new MetadataTransformerFactory(_registry, context);
         var pending = new OrderedDictionary<string, WriteInfo>(StringComparer.Ordinal);
+        bool isMerge = output.Type == ConvertOutputType.Merge;
+
+        string? defaultMergeDir = null;
+        if (isMerge)
+        {
+            string? rawDefaultDir = output.DefaultDirectory ?? output.OutputDirectory;
+            if (string.IsNullOrEmpty(rawDefaultDir))
+            {
+                throw new ArgumentException(
+                    "DefaultDirectory or OutputDirectory must be specified when Type is Merge.",
+                    nameof(output));
+            }
+
+            defaultMergeDir = Path.GetFullPath(rawDefaultDir);
+        }
 
         if (targetFormat == MetadataFormat.Metadata)
         {
@@ -61,26 +81,61 @@ public sealed class MetadataConverter
             }
 
             IMetadataTransformer transformer = factory.GetTransformer(component);
-            IReadOnlyList<WriteInfo> writes = targetFormat == MetadataFormat.Metadata
-                ? transformer.ToMetadataFormat(component)
-                : transformer.ToSourceFormat(component);
+            if (targetFormat == MetadataFormat.Metadata)
+            {
+                AddWrites(pending, transformer.ToMetadataFormat(component), allowAbsolutePaths: false);
+            }
+            else if (isMerge)
+            {
+                List<SourceComponent> mergeTargets = output.MergeWith is null
+                    ? []
+                    : output.MergeWith.GetSourceComponents(new MetadataMember(component.FullName, component.Type.Name)).ToList();
 
-            AddWrites(pending, writes);
+                if (mergeTargets.Count > 0)
+                {
+                    foreach (SourceComponent mergeWith in mergeTargets)
+                    {
+                        AddWrites(pending, transformer.ToSourceFormat(component, mergeWith, output.MergeWith), allowAbsolutePaths: true);
+                    }
+                }
+                else
+                {
+                    AddWrites(pending, transformer.ToSourceFormat(component, mergeWith: null, output.MergeWith), allowAbsolutePaths: true);
+                }
+            }
+            else
+            {
+                AddWrites(pending, transformer.ToSourceFormat(component), allowAbsolutePaths: false);
+            }
         }
 
         if (targetFormat == MetadataFormat.Metadata)
         {
-            AddWrites(pending, DecomposedMetadataTransformer.FinalizeRecomposition(context));
-            AddWrites(pending, ProfileMetadataTransformer.FinalizeProfileMetadata(context));
+            AddWrites(pending, DecomposedMetadataTransformer.FinalizeRecomposition(context), allowAbsolutePaths: false);
+            AddWrites(pending, ProfileMetadataTransformer.FinalizeProfileMetadata(context), allowAbsolutePaths: false);
+        }
+        else if (isMerge)
+        {
+            AddWrites(
+                pending,
+                NonDecomposedMetadataTransformer.FinalizeNonDecomposition(context, output.MergeWith, defaultMergeDir),
+                allowAbsolutePaths: true);
+            AddWrites(
+                pending,
+                ProfileMetadataTransformer.FinalizeProfileSourceMerge(context, defaultMergeDir!),
+                allowAbsolutePaths: true);
         }
         else
         {
-            AddWrites(pending, NonDecomposedMetadataTransformer.FinalizeNonDecomposition(context));
+            AddWrites(pending, NonDecomposedMetadataTransformer.FinalizeNonDecomposition(context), allowAbsolutePaths: false);
         }
 
-        return output.Type == ConvertOutputType.Zip
-            ? WriteToZip(pending, output)
-            : WriteToDirectory(pending, output);
+        return output.Type switch
+        {
+            ConvertOutputType.Zip => WriteToZip(pending, output),
+            ConvertOutputType.Merge => WriteMergeToDisk(pending, defaultMergeDir!),
+            _ => WriteToDirectory(pending, output)
+        };
     }
 
     public Task<ConvertResult> ConvertAsync(
@@ -95,13 +150,62 @@ public sealed class MetadataConverter
 
     private static void AddWrites(
         OrderedDictionary<string, WriteInfo> pending,
-        IReadOnlyList<WriteInfo> writes)
+        IReadOnlyList<WriteInfo> writes,
+        bool allowAbsolutePaths)
     {
         foreach (WriteInfo info in writes)
         {
+            if (allowAbsolutePaths && Path.IsPathRooted(info.OutputPath))
+            {
+                string fullPath = Path.GetFullPath(info.OutputPath);
+                pending[fullPath] = info with { OutputPath = fullPath };
+                continue;
+            }
+
             string key = NormalizeRelativeEntryPath(info.OutputPath);
             pending[key] = info with { OutputPath = key };
         }
+    }
+
+    private static ConvertResult WriteMergeToDisk(
+        OrderedDictionary<string, WriteInfo> pending,
+        string defaultDirectory)
+    {
+        Directory.CreateDirectory(defaultDirectory);
+        string rootFull = Path.GetFullPath(defaultDirectory);
+        string rootPrefix = rootFull.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var written = new List<string>(pending.Count);
+
+        foreach ((string entryPath, WriteInfo info) in pending)
+        {
+            string fullDest;
+            if (Path.IsPathRooted(entryPath))
+            {
+                fullDest = Path.GetFullPath(entryPath);
+            }
+            else
+            {
+                fullDest = Path.GetFullPath(Path.Combine(rootFull, entryPath.Replace('/', Path.DirectorySeparatorChar)));
+                if (!fullDest.StartsWith(rootPrefix, StringComparison.Ordinal))
+                {
+                    throw new ConversionException(
+                        $"The write path '{fullDest}' resolves outside the root destination '{rootFull}'.");
+                }
+            }
+
+            string? parentDir = Path.GetDirectoryName(fullDest);
+            if (!string.IsNullOrEmpty(parentDir))
+            {
+                Directory.CreateDirectory(parentDir);
+            }
+
+            using Stream source = info.OpenSource();
+            using FileStream target = File.Create(fullDest);
+            source.CopyTo(target);
+            written.Add(fullDest);
+        }
+
+        return new ConvertResult(rootFull, ZipBuffer: null, written.Count, written);
     }
 
     private static ConvertResult WriteToZip(

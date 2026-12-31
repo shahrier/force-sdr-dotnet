@@ -1,3 +1,5 @@
+using ForceSdr.Collections;
+
 namespace ForceSdr.Convert;
 
 /// <summary>
@@ -6,7 +8,8 @@ namespace ForceSdr.Convert;
 public enum ConvertOutputType
 {
     Directory,
-    Zip
+    Zip,
+    Merge
 }
 
 /// <summary>
@@ -38,6 +41,17 @@ public sealed class ConvertOutputOptions
     /// <c>metadataPackage_&lt;timestamp&gt;</c> subdirectory/zip under <see cref="OutputDirectory"/>.
     /// </summary>
     public bool GenUniqueDir { get; init; }
+
+    /// <summary>
+    /// Existing local source components to merge into when <see cref="Type"/> is <see cref="ConvertOutputType.Merge"/>.
+    /// </summary>
+    public ComponentSet? MergeWith { get; init; }
+
+    /// <summary>
+    /// Default target directory for new components created during <see cref="ConvertOutputType.Merge"/>
+    /// (falls back to <see cref="OutputDirectory"/> when omitted).
+    /// </summary>
+    public string? DefaultDirectory { get; init; }
 }
 
 /// <summary>

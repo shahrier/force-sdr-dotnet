@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Xml.Linq;
+using ForceSdr.Collections;
 using ForceSdr.Registry;
 using ForceSdr.Resolve;
 
@@ -109,7 +110,13 @@ public sealed class StaticResourceMetadataTransformer(RegistryAccess registry, C
         return [contentWrite, xmlWrite];
     }
 
-    public IReadOnlyList<WriteInfo> ToSourceFormat(SourceComponent component)
+    public IReadOnlyList<WriteInfo> ToSourceFormat(SourceComponent component) =>
+        ToSourceFormat(component, mergeWith: null, mergeSet: null);
+
+    public IReadOnlyList<WriteInfo> ToSourceFormat(
+        SourceComponent component,
+        SourceComponent? mergeWith,
+        ComponentSet? mergeSet)
     {
         if (string.IsNullOrEmpty(component.Content))
         {
@@ -123,14 +130,33 @@ public sealed class StaticResourceMetadataTransformer(RegistryAccess registry, C
         }
 
         string contentType = GetContentType(component);
-        string baseContentRel = component.GetPackageRelativePath(component.Content, MetadataFormat.Source);
-        string baseContentPath = Path.Combine(
-            Path.GetDirectoryName(baseContentRel) ?? string.Empty,
-            MetadataPath.BaseName(baseContentRel));
-        string xmlOutput = component.GetPackageRelativePath(MetadataPath.GetFileName(component.Xml), MetadataFormat.Source);
+        string baseContentPath;
+        if (!string.IsNullOrEmpty(mergeWith?.Content))
+        {
+            baseContentPath = mergeWith.Tree.IsDirectory(mergeWith.Content)
+                ? mergeWith.Content
+                : Path.Combine(
+                    Path.GetDirectoryName(mergeWith.Content) ?? string.Empty,
+                    MetadataPath.BaseName(mergeWith.Content));
+        }
+        else
+        {
+            string baseContentRel = component.GetPackageRelativePath(component.Content, MetadataFormat.Source);
+            baseContentPath = Path.Combine(
+                Path.GetDirectoryName(baseContentRel) ?? string.Empty,
+                MetadataPath.BaseName(baseContentRel));
+        }
+
+        string xmlOutput = !string.IsNullOrEmpty(mergeWith?.Xml)
+            ? mergeWith.Xml
+            : component.GetPackageRelativePath(MetadataPath.GetFileName(component.Xml), MetadataFormat.Source);
+
+        bool shouldUnzip = ArchiveMimeTypes.Contains(contentType)
+            && (mergeWith is null
+                || (!string.IsNullOrEmpty(mergeWith.Content) && mergeWith.Tree.IsDirectory(mergeWith.Content)));
 
         var writes = new List<WriteInfo>();
-        if (ArchiveMimeTypes.Contains(contentType))
+        if (shouldUnzip)
         {
             byte[] archiveBytes = component.Tree.ReadFile(component.Content);
             using var ms = new MemoryStream(archiveBytes, writable: false);
@@ -176,9 +202,11 @@ public sealed class StaticResourceMetadataTransformer(RegistryAccess registry, C
         }
         else
         {
-            string ext = GetExtensionFromContentType(contentType);
+            string contentDest = !string.IsNullOrEmpty(mergeWith?.Content) && !mergeWith.Tree.IsDirectory(mergeWith.Content)
+                ? mergeWith.Content
+                : $"{baseContentPath}.{GetExtensionFromContentType(contentType)}";
             string contentPath = component.Content;
-            writes.Add(new WriteInfo($"{baseContentPath}.{ext}", () => component.Tree.OpenRead(contentPath)));
+            writes.Add(new WriteInfo(contentDest, () => component.Tree.OpenRead(contentPath)));
         }
 
         string xmlPath = component.Xml;

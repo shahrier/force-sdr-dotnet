@@ -26,6 +26,7 @@ public sealed class MetadataApiClient : IDisposable
     private readonly RegistryAccess _registry;
     private readonly PollingOptions _defaultPollingOptions;
     private readonly MetadataSoapTransport _transport;
+    private readonly MetadataRestTransport _restTransport;
 
     public MetadataApiClient(
         IMetadataConnection connection,
@@ -50,6 +51,7 @@ public sealed class MetadataApiClient : IDisposable
         _registry = registry ?? new RegistryAccess();
         _defaultPollingOptions = defaultPollingOptions ?? PollingOptions.Default;
         _transport = new MetadataSoapTransport(_connection, _httpClient);
+        _restTransport = new MetadataRestTransport(_connection, _httpClient);
     }
 
     public async Task<IReadOnlyList<FileProperties>> ListMetadataAsync(
@@ -127,6 +129,13 @@ public sealed class MetadataApiClient : IDisposable
                 $"TestLevel cannot be 'RunRelevantTests' unless API version is {MinApiVersionForRunRelevantTests:F1} or later");
         }
 
+        if (options?.UseRest == true)
+        {
+            return await _restTransport
+                .DeployZipAsync(zipBytes, options, _defaultPollingOptions.MaxRetryableErrors, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         var body = new List<XElement>(2)
         {
             new(MetadataNs + "ZipFile", System.Convert.ToBase64String(zipBytes))
@@ -148,11 +157,25 @@ public sealed class MetadataApiClient : IDisposable
     public async Task<DeployStatus> CheckDeployStatusAsync(
         string asyncProcessId,
         bool includeDetails = true,
+        CancellationToken cancellationToken = default) =>
+        await CheckDeployStatusAsync(asyncProcessId, includeDetails, useRest: false, cancellationToken).ConfigureAwait(false);
+
+    public async Task<DeployStatus> CheckDeployStatusAsync(
+        string asyncProcessId,
+        bool includeDetails,
+        bool useRest,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(asyncProcessId))
         {
             throw new ArgumentException("Deploy job ID must not be empty.", nameof(asyncProcessId));
+        }
+
+        if (useRest)
+        {
+            return await _restTransport
+                .CheckDeployStatusAsync(asyncProcessId, includeDetails, _defaultPollingOptions.MaxRetryableErrors, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         XElement[] body =
@@ -190,11 +213,24 @@ public sealed class MetadataApiClient : IDisposable
 
     public async Task<string> DeployRecentValidationAsync(
         string validationId,
+        CancellationToken cancellationToken = default) =>
+        await DeployRecentValidationAsync(validationId, useRest: false, cancellationToken).ConfigureAwait(false);
+
+    public async Task<string> DeployRecentValidationAsync(
+        string validationId,
+        bool useRest,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(validationId))
         {
             throw new ArgumentException("Validation ID must not be empty.", nameof(validationId));
+        }
+
+        if (useRest)
+        {
+            return await _restTransport
+                .DeployRecentValidationAsync(validationId, _defaultPollingOptions.MaxRetryableErrors, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         XElement[] body = [new(MetadataNs + "validationId", validationId)];
@@ -393,7 +429,8 @@ public sealed class MetadataApiClient : IDisposable
         MetadataFormat format = MetadataFormat.Source,
         IProgress<RetrieveStatus>? progress = null,
         PollingOptions? polling = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool merge = false)
     {
         ArgumentNullException.ThrowIfNull(components);
 
@@ -409,17 +446,49 @@ public sealed class MetadataApiClient : IDisposable
             polling,
             cancellationToken).ConfigureAwait(false);
 
+        string fullOut = Path.GetFullPath(outputDirectory);
         if (retrieved.ZipBytes is null || retrieved.ZipBytes.Length == 0)
         {
-            return retrieved with { OutputDirectory = Path.GetFullPath(outputDirectory), WrittenFiles = [] };
+            return retrieved with
+            {
+                OutputDirectory = fullOut,
+                WrittenFiles = [],
+                RetrievedComponents = new ComponentSet(_registry),
+                LocalComponents = components
+            };
         }
 
-        string fullOut = Path.GetFullPath(outputDirectory);
-        IReadOnlyList<string> written = format == MetadataFormat.Source
-            ? ExtractAndConvertToSource(retrieved.ZipBytes, fullOut)
-            : ExtractMetadataZipSafely(retrieved.ZipBytes, fullOut);
+        IReadOnlyList<string> written;
+        ComponentSet? resolvedRetrieved = null;
+        if (format == MetadataFormat.Source)
+        {
+            written = ExtractAndConvertToSource(retrieved.ZipBytes, fullOut, merge ? components : null);
+            List<string> existingPaths = written
+                .Select(p => Path.IsPathRooted(p) ? p : Path.Combine(fullOut, p.Replace('/', Path.DirectorySeparatorChar)))
+                .Where(p => File.Exists(p) || Directory.Exists(p))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            resolvedRetrieved = existingPaths.Count > 0
+                ? ComponentSet.FromSource(new FromSourceOptions
+                {
+                    FsPaths = existingPaths,
+                    Registry = _registry,
+                    UseFsForceIgnore = false
+                })
+                : new ComponentSet(_registry);
+        }
+        else
+        {
+            written = ExtractMetadataZipSafely(retrieved.ZipBytes, fullOut);
+        }
 
-        return retrieved with { OutputDirectory = fullOut, WrittenFiles = written };
+        return retrieved with
+        {
+            OutputDirectory = fullOut,
+            WrittenFiles = written,
+            RetrievedComponents = resolvedRetrieved,
+            LocalComponents = components
+        };
     }
 
     public void Dispose()
@@ -438,6 +507,7 @@ public sealed class MetadataApiClient : IDisposable
         CancellationToken cancellationToken)
     {
         PollingOptions effectivePolling = polling ?? _defaultPollingOptions;
+        bool useRest = options?.UseRest ?? false;
         AsyncResult started = await StartDeployAsync(zipBytes, options, cancellationToken).ConfigureAwait(false);
 
         DateTimeOffset deadline = DateTimeOffset.UtcNow + effectivePolling.Timeout;
@@ -445,7 +515,7 @@ public sealed class MetadataApiClient : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            DeployStatus status = await CheckDeployStatusAsync(started.Id, includeDetails: true, cancellationToken)
+            DeployStatus status = await CheckDeployStatusAsync(started.Id, includeDetails: true, useRest, cancellationToken)
                 .ConfigureAwait(false);
             progress?.Report(status);
 
@@ -464,7 +534,10 @@ public sealed class MetadataApiClient : IDisposable
         }
     }
 
-    private IReadOnlyList<string> ExtractAndConvertToSource(byte[] zipBytes, string outputDirectory)
+    private IReadOnlyList<string> ExtractAndConvertToSource(
+        byte[] zipBytes,
+        string outputDirectory,
+        ComponentSet? mergeWith)
     {
         using var ms = new MemoryStream(zipBytes, writable: false);
         using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
@@ -483,13 +556,22 @@ public sealed class MetadataApiClient : IDisposable
         });
 
         var converter = new MetadataConverter(_registry);
-        ConvertResult result = converter.Convert(retrievedSet, MetadataFormat.Source, new ConvertOutputOptions
-        {
-            Type = ConvertOutputType.Directory,
-            OutputDirectory = outputDirectory,
-            GenUniqueDir = false
-        });
+        ConvertOutputOptions outputOptions = mergeWith is not null
+            ? new ConvertOutputOptions
+            {
+                Type = ConvertOutputType.Merge,
+                OutputDirectory = outputDirectory,
+                DefaultDirectory = outputDirectory,
+                MergeWith = mergeWith
+            }
+            : new ConvertOutputOptions
+            {
+                Type = ConvertOutputType.Directory,
+                OutputDirectory = outputDirectory,
+                GenUniqueDir = false
+            };
 
+        ConvertResult result = converter.Convert(retrievedSet, MetadataFormat.Source, outputOptions);
         return result.WrittenFiles;
     }
 

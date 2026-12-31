@@ -652,6 +652,337 @@ public sealed class ClientUnitTests
         public void Report(T value) => handler(value);
     }
 
+    [Fact]
+    public void DeployFileResponses_SanitizesTypesHandlesUiBundleDestructiveWarningsAndDeduplicates()
+    {
+        var registry = new RegistryAccess();
+        VirtualTreeContainer tree = VirtualTreeContainer.FromTextFiles(new Dictionary<string, string>
+        {
+            ["/proj/lwc/myCard/myCard.js"] = "export default class MyCard {}",
+            ["/proj/lwc/myCard/myCard.js-meta.xml"] = "<LightningComponentBundle xmlns=\"http://soap.sforce.com/2006/04/metadata\"><apiVersion>68.0</apiVersion></LightningComponentBundle>",
+            ["/proj/settings/Account.settings-meta.xml"] = "<AccountSettings xmlns=\"http://soap.sforce.com/2006/04/metadata\"/>",
+            ["/proj/globalValueSets/Tier.globalValueSet-meta.xml"] = "<GlobalValueSet xmlns=\"http://soap.sforce.com/2006/04/metadata\"/>",
+            ["/proj/email/Sales.emailFolder-meta.xml"] = "<EmailFolder xmlns=\"http://soap.sforce.com/2006/04/metadata\"/>",
+            ["/proj/classes/Gone.cls"] = "public class Gone {}",
+            ["/proj/classes/Gone.cls-meta.xml"] = "<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\"><apiVersion>68.0</apiVersion><status>Active</status></ApexClass>",
+            ["/proj/uiBundles/app/app.uibundle-meta.xml"] = "<UIBundle xmlns=\"http://soap.sforce.com/2006/04/metadata\"><masterLabel>App</masterLabel></UIBundle>",
+            ["/proj/uiBundles/app/dist/index.html"] = "<html></html>"
+        });
+
+        ComponentSet set = ComponentSet.FromSource(new FromSourceOptions
+        {
+            FsPaths = ["/proj"],
+            Tree = tree,
+            Registry = registry,
+            UseFsForceIgnore = false
+        });
+
+        var details = new DeployDetails(
+            ComponentFailures:
+            [
+                new DeployMessage(false, null, "LightningComponentBundle", false, "", false,
+                    "lwc/myCard/myCard.js", "markup://c:myCard", null, null,
+                    "[Line: 3, Col: 5] Bad syntax", "Error", false)
+            ],
+            ComponentSuccesses:
+            [
+                // Duplicate success for failing LWC must be suppressed
+                new DeployMessage(true, null, "LightningComponentBundle", false, "", false,
+                    "lwc/myCard/myCard.js", "markup://c:myCard", null, null, null, null, true),
+                new DeployMessage(false, null, "AccountSettings", true, "", false,
+                    "settings/Account.settings", "Account", null, null, null, null, true),
+                new DeployMessage(true, null, "GlobalValueSet", false, "", false,
+                    "globalValueSets/Tier.globalValueSet", "Tier__gvs", null, null, null, null, true),
+                new DeployMessage(false, null, "EmailTemplateFolder", true, "", false,
+                    "email/Sales-meta.xml", "Sales", null, null, null, null, true),
+                new DeployMessage(true, null, "UIBundle", false, "", false,
+                    "uiBundles/app/app.uibundle-meta.xml", "app", null, null, null, null, true),
+                new DeployMessage(false, null, "UIBundleResource", true, "", false,
+                    "uiBundles/app/dist/index.html", "app/dist/index.html", null, null, null, null, true),
+                // Internal UIBundle file must be filtered out
+                new DeployMessage(false, null, "UIBundleResource", true, "", false,
+                    "uiBundles/app/webapplicationcontentindex.json", "app/webapplicationcontentindex.json", null, null, null, null, true),
+                // Real Salesforce checkDeployStatus responses include package.xml with null componentType
+                new DeployMessage(false, null, null, false, "", false,
+                    "package.xml", "package.xml", null, null, null, null, true),
+                // Destructive warning "No ApexClass named: Gone found" -> Deleted
+                new DeployMessage(false, null, "ApexClass", false, "", false,
+                    "destructiveChangesPost.xml", "destructiveChangesPost.xml", null, null,
+                    "No ApexClass named: Gone found", "Warning", true)
+            ],
+            RunTestResult: null);
+
+        var status = new DeployStatus(
+            "0Af1", RequestStatus.Failed, false, true, false, "", "", "", null, null, null, null,
+            null, null, null, null, false, true, false, 1, 5, 6, 0, 0, 0, details, [], []);
+
+        var result = new DeployOperationResult(status, set, 100, 10);
+        IReadOnlyList<FileResponse> responses = result.GetFileResponses();
+
+        Assert.Contains(responses, r => r.Type == "LightningComponentBundle" && r.FullName == "myCard" && r.State == ComponentStatus.Failed && r.LineNumber == 3 && r.ColumnNumber == 5);
+        Assert.DoesNotContain(responses, r => r.Type == "LightningComponentBundle" && r.State != ComponentStatus.Failed);
+        Assert.Contains(responses, r => r.Type == "Settings" && r.FullName == "Account" && r.State == ComponentStatus.Created);
+        Assert.Contains(responses, r => r.Type == "GlobalValueSet" && r.FullName == "Tier" && r.State == ComponentStatus.Changed);
+        Assert.Contains(responses, r => r.Type == "EmailFolder" && r.FullName == "Sales" && r.State == ComponentStatus.Created);
+        Assert.Contains(responses, r => r.Type == "UIBundle" && r.FilePath == "/proj/uiBundles/app/dist/index.html" && r.State == ComponentStatus.Created);
+        Assert.DoesNotContain(responses, r => r.FilePath?.Contains("webapplicationcontentindex.json", StringComparison.Ordinal) == true);
+        Assert.DoesNotContain(responses, r => string.Equals(r.FullName, "package.xml", StringComparison.Ordinal));
+        Assert.Contains(responses, r => r.Type == "ApexClass" && r.FullName == "Gone" && r.State == ComponentStatus.Deleted);
+
+        // SanitizeDeployMessage strips document extension preserving folder path
+        DeployMessage docMsg = FileResponseBuilder.SanitizeDeployMessage(new DeployMessage(
+            false, null, "Document", true, "", false, "documents/MyFolder/Logo.png", "MyFolder/Logo.png", null, null, null, null, true));
+        Assert.Equal("MyFolder/Logo", docMsg.FullName);
+
+        // Componentless fallback strips leading zip/ and excludes package.xml
+        DeployOperationResult noSet = new(
+            status with
+            {
+                Details = new DeployDetails(
+                    [],
+                    [
+                        new DeployMessage(false, null, "ApexClass", true, "", false, "zip/classes/Foo.cls", "Foo", null, null, null, null, true),
+                        new DeployMessage(false, null, "Package", false, "", false, "zip/package.xml", "package.xml", null, null, null, null, true)
+                    ],
+                    null)
+            },
+            Components: null,
+            10,
+            1);
+        FileResponse single = Assert.Single(noSet.GetFileResponses());
+        Assert.Equal("classes/Foo.cls", single.FilePath);
+    }
+
+    [Fact]
+    public void RetrieveFileResponses_MarksLocalComponentsChangedNewCreatedAndMessagesFailed()
+    {
+        var registry = new RegistryAccess();
+        VirtualTreeContainer localTree = VirtualTreeContainer.FromTextFiles(new Dictionary<string, string>
+        {
+            ["/local/classes/Existing.cls"] = "public class Existing {}",
+            ["/local/classes/Existing.cls-meta.xml"] = "<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\"><apiVersion>68.0</apiVersion><status>Active</status></ApexClass>"
+        });
+        VirtualTreeContainer retrievedTree = VirtualTreeContainer.FromTextFiles(new Dictionary<string, string>
+        {
+            ["/ret/classes/Existing.cls"] = "public class Existing { /* v2 */ }",
+            ["/ret/classes/Existing.cls-meta.xml"] = "<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\"><apiVersion>68.0</apiVersion><status>Active</status></ApexClass>",
+            ["/ret/classes/BrandNew.cls"] = "public class BrandNew {}",
+            ["/ret/classes/BrandNew.cls-meta.xml"] = "<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\"><apiVersion>68.0</apiVersion><status>Active</status></ApexClass>"
+        });
+
+        var localSet = ComponentSet.FromSource(new FromSourceOptions { FsPaths = ["/local"], Tree = localTree, Registry = registry, UseFsForceIgnore = false });
+        // Manifest-only member (no local file on disk) must still report Created, not Changed
+        localSet.Add(new MetadataMember("BrandNew", "ApexClass"));
+        var retrievedSet = ComponentSet.FromSource(new FromSourceOptions { FsPaths = ["/ret"], Tree = retrievedTree, Registry = registry, UseFsForceIgnore = false });
+
+        var status = new RetrieveStatus(
+            "09S1", RequestStatus.Succeeded, true, true, null, null, [],
+            [
+                new RetrieveMessage("package.xml", "Entity of type 'ApexClass' named 'MissingCls' cannot be found"),
+                new RetrieveMessage("package.xml", "Generic warning without quotes")
+            ],
+            ZipBase64: null);
+
+        var op = new RetrieveOperationResult(status, null, RetrievedComponents: retrievedSet, LocalComponents: localSet);
+        IReadOnlyList<FileResponse> responses = op.GetFileResponses();
+
+        Assert.Contains(responses, r => r.Type == "ApexClass" && r.FullName == "MissingCls" && r.State == ComponentStatus.Failed);
+        Assert.Contains(responses, r => r.Type == "" && r.State == ComponentStatus.Failed && r.Error == "Generic warning without quotes");
+        Assert.Contains(responses, r => r.Type == "ApexClass" && r.FullName == "Existing" && r.State == ComponentStatus.Changed && r.FilePath == "/ret/classes/Existing.cls");
+        Assert.Contains(responses, r => r.Type == "ApexClass" && r.FullName == "BrandNew" && r.State == ComponentStatus.Created && r.FilePath == "/ret/classes/BrandNew.cls");
+    }
+
+    [Fact]
+    public async Task DeployRest_SendsMultipartFormDataPollsRestStatusAndSupportsQuickDeploy()
+    {
+        var requests = new List<(Uri Uri, HttpMethod Method, string? Auth, string Body, string? ContentType)>();
+        var handler = new RawHttpMessageHandler(async (req, callIndex, ct) =>
+        {
+            string body = req.Content is null ? string.Empty : await req.Content.ReadAsStringAsync(ct);
+            requests.Add((req.RequestUri!, req.Method, req.Headers.Authorization?.ToString(), body, req.Content?.Headers.ContentType?.ToString()));
+
+            string json = callIndex switch
+            {
+                1 => """{"id":"0AfREST1","done":false,"state":"Queued"}""",
+                2 => """
+                     {
+                       "id": "0AfREST1",
+                       "deployResult": {
+                         "id": "0AfREST1",
+                         "status": "Succeeded",
+                         "success": true,
+                         "done": true,
+                         "checkOnly": true,
+                         "createdBy": "005A",
+                         "createdByName": "Admin",
+                         "createdDate": "2026-01-01T00:00:00.000Z",
+                         "ignoreWarnings": false,
+                         "rollbackOnError": true,
+                         "runTestsEnabled": true,
+                         "numberComponentErrors": 0,
+                         "numberComponentsDeployed": 1,
+                         "numberComponentsTotal": 1,
+                         "numberTestErrors": 0,
+                         "numberTestsCompleted": 1,
+                         "numberTestsTotal": 1,
+                         "details": {
+                           "componentSuccesses": {
+                             "changed": true,
+                             "componentType": "ApexClass",
+                             "created": false,
+                             "createdDate": "2026-01-01T00:00:01.000Z",
+                             "deleted": false,
+                             "fileName": "classes/Demo.cls",
+                             "fullName": "Demo",
+                             "success": true
+                           },
+                           "runTestResult": {
+                             "numFailures": 0,
+                             "numTestsRun": 1,
+                             "totalTime": 12.5,
+                             "successes": {
+                               "id": "01p1",
+                               "methodName": "testOk",
+                               "name": "DemoTest",
+                               "time": 12.5
+                             }
+                           }
+                         }
+                       }
+                     }
+                     """,
+                _ => """{"id":"0AfQUICK"}"""
+            };
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+        });
+
+        // REST allows JWT tokens even on API < 68.0
+        string jwt = MakeJwtToken();
+        using var http = new HttpClient(handler);
+        using var client = new MetadataApiClient(
+            new StaticMetadataConnection(new Uri("https://example.my.salesforce.com"), jwt, "66.0"),
+            http);
+
+        DeployOperationResult result = await client.DeployAsync(
+            [0x50, 0x4b, 0x05, 0x06],
+            new DeployOptions { UseRest = true, CheckOnly = true, TestLevel = TestLevel.RunRelevantTests, RollbackOnError = true },
+            polling: new PollingOptions { PollInterval = TimeSpan.FromMilliseconds(1) });
+
+        string quickId = await client.DeployRecentValidationAsync("0AfREST1", useRest: true);
+
+        Assert.True(result.Status.Success);
+        Assert.Equal("0AfQUICK", quickId);
+        Assert.Single(result.Status.Details!.ComponentSuccesses);
+        Assert.Single(result.Status.Details.RunTestResult!.Successes);
+        Assert.Equal($"Bearer {jwt}", requests[0].Auth);
+        Assert.StartsWith("multipart/form-data", requests[0].ContentType, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("entity_content", requests[0].Body, StringComparison.Ordinal);
+        Assert.Contains("deployOptions", requests[0].Body, StringComparison.Ordinal);
+        Assert.Contains("RunRelevantTests", requests[0].Body, StringComparison.Ordinal);
+        Assert.Contains("includeDetails=true", requests[1].Uri.ToString(), StringComparison.Ordinal);
+        Assert.Equal(HttpMethod.Get, requests[1].Method);
+        Assert.Contains("validatedDeployRequestId", requests[2].Body, StringComparison.Ordinal);
+
+        // RunRelevantTests < 66.0 is still blocked for REST too
+        using var c65 = new MetadataApiClient(
+            new StaticMetadataConnection(new Uri("https://example.my.salesforce.com"), jwt, "65.0"),
+            http);
+        await Assert.ThrowsAsync<MetadataApiException>(() =>
+            c65.StartDeployAsync([0x50, 0x4b, 0x05, 0x06], new DeployOptions { UseRest = true, TestLevel = TestLevel.RunRelevantTests }));
+    }
+
+    [Fact]
+    public async Task RetrieveToDirectoryAsync_WithMergeTrue_UpdatesExistingFilesInPlaceAndReportsChangedAndCreated()
+    {
+        byte[] mdapiZip;
+        using (var ms = new MemoryStream())
+        {
+            using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                WriteZipText(zip, "unpackaged/classes/Existing.cls", "public class Existing { Integer v = 2; }");
+                WriteZipText(zip, "unpackaged/classes/Existing.cls-meta.xml",
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\"><apiVersion>68.0</apiVersion><status>Active</status></ApexClass>");
+                WriteZipText(zip, "unpackaged/classes/NewOne.cls", "public class NewOne {}");
+                WriteZipText(zip, "unpackaged/classes/NewOne.cls-meta.xml",
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\"><apiVersion>68.0</apiVersion><status>Active</status></ApexClass>");
+                WriteZipText(zip, "unpackaged/package.xml",
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Package xmlns=\"http://soap.sforce.com/2006/04/metadata\"><types><members>Existing</members><members>NewOne</members><name>ApexClass</name></types><version>68.0</version></Package>");
+            }
+
+            mdapiZip = ms.ToArray();
+        }
+
+        string zipB64 = System.Convert.ToBase64String(mdapiZip);
+        var handler = new MockHttpMessageHandler((_, callIndex, _) =>
+        {
+            string xml = callIndex == 1
+                ? """<retrieveResponse xmlns="http://soap.sforce.com/2006/04/metadata"><result><done>false</done><id>09SMRG</id><state>Queued</state></result></retrieveResponse>"""
+                : $"""<checkRetrieveStatusResponse xmlns="http://soap.sforce.com/2006/04/metadata"><result><done>true</done><id>09SMRG</id><status>Succeeded</status><success>true</success><zipFile>{zipB64}</zipFile></result></checkRetrieveStatusResponse>""";
+            return Task.FromResult(SoapResponse(xml));
+        });
+
+        string tmp = Path.Combine(Path.GetTempPath(), $"force-sdr-ret-merge-{Guid.NewGuid():N}");
+        try
+        {
+            string pkgA = Path.Combine(tmp, "pkg-a", "classes");
+            string defaultOut = Path.Combine(tmp, "pkg-default");
+            Directory.CreateDirectory(pkgA);
+            Directory.CreateDirectory(defaultOut);
+            string existingCls = Path.Combine(pkgA, "Existing.cls");
+            File.WriteAllText(existingCls, "public class Existing { Integer v = 1; }");
+            File.WriteAllText(Path.Combine(pkgA, "Existing.cls-meta.xml"),
+                "<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\"><apiVersion>68.0</apiVersion><status>Active</status></ApexClass>");
+
+            var registry = new RegistryAccess();
+            ComponentSet localSet = ComponentSet.FromSource(new FromSourceOptions
+            {
+                FsPaths = [Path.Combine(tmp, "pkg-a")],
+                Registry = registry,
+                UseFsForceIgnore = false
+            });
+            localSet.ApiVersion = "68.0";
+
+            using var http = new HttpClient(handler);
+            using var client = new MetadataApiClient(new StaticMetadataConnection(new Uri("https://example.my.salesforce.com"), "TOKEN"), http, registry);
+
+            RetrieveOperationResult res = await client.RetrieveToDirectoryAsync(
+                localSet,
+                defaultOut,
+                MetadataFormat.Source,
+                polling: new PollingOptions { PollInterval = TimeSpan.FromMilliseconds(1) },
+                merge: true);
+
+            Assert.Contains("Integer v = 2;", File.ReadAllText(existingCls), StringComparison.Ordinal);
+            Assert.True(File.Exists(Path.Combine(defaultOut, "main", "default", "classes", "NewOne.cls")));
+            IReadOnlyList<FileResponse> fileResponses = res.GetFileResponses();
+            Assert.Contains(fileResponses, r => r.FullName == "Existing" && r.State == ComponentStatus.Changed);
+            Assert.Contains(fileResponses, r => r.FullName == "NewOne" && r.State == ComponentStatus.Created);
+        }
+        finally
+        {
+            if (Directory.Exists(tmp))
+            {
+                Directory.Delete(tmp, recursive: true);
+            }
+        }
+    }
+
+    private sealed class RawHttpMessageHandler(Func<HttpRequestMessage, int, CancellationToken, Task<HttpResponseMessage>> responder)
+        : HttpMessageHandler
+    {
+        private int _calls;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            int idx = Interlocked.Increment(ref _calls);
+            return responder(request, idx, cancellationToken);
+        }
+    }
+
     private static void WriteZipText(ZipArchive zip, string entryName, string content)
     {
         ZipArchiveEntry entry = zip.CreateEntry(entryName);

@@ -1,3 +1,4 @@
+using ForceSdr.Collections;
 using ForceSdr.Resolve;
 
 namespace ForceSdr.Convert.Transformers;
@@ -10,4 +11,7 @@ public interface IMetadataTransformer
     IReadOnlyList<WriteInfo> ToMetadataFormat(SourceComponent component);
 
     IReadOnlyList<WriteInfo> ToSourceFormat(SourceComponent component);
+
+    IReadOnlyList<WriteInfo> ToSourceFormat(SourceComponent component, SourceComponent? mergeWith, ComponentSet? mergeSet) =>
+        ToSourceFormat(component);
 }

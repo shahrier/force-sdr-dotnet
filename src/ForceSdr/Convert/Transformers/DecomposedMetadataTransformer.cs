@@ -54,9 +54,17 @@ public class DecomposedMetadataTransformer(RegistryAccess registry, ConvertConte
         return [];
     }
 
-    public virtual IReadOnlyList<WriteInfo> ToSourceFormat(SourceComponent component)
+    public virtual IReadOnlyList<WriteInfo> ToSourceFormat(SourceComponent component) =>
+        ToSourceFormat(component, mergeWith: null, mergeSet: null);
+
+    public virtual IReadOnlyList<WriteInfo> ToSourceFormat(
+        SourceComponent component,
+        SourceComponent? mergeWith,
+        ComponentSet? mergeSet)
     {
-        string parentOutput = GetDefaultSourceOutput(component);
+        string parentOutput = !string.IsNullOrEmpty(mergeWith?.Xml)
+            ? mergeWith.Xml
+            : GetDefaultSourceOutput(component);
         if (component.ForceIgnore.Denies(parentOutput))
         {
             return [];
@@ -78,6 +86,10 @@ public class DecomposedMetadataTransformer(RegistryAccess registry, ConvertConte
         {
             return [];
         }
+
+        var mergeChildren = mergeWith is null
+            ? null
+            : new ComponentSet(mergeWith.GetChildren(), Registry);
 
         var writes = new List<WriteInfo>();
         var parentChildren = new List<XElement>();
@@ -106,7 +118,7 @@ public class DecomposedMetadataTransformer(RegistryAccess registry, ConvertConte
             }
 
             string childFullName = $"{component.FullName}.{entryName}";
-            string childOutput = GetDefaultChildSourceOutput(component, childType, childFullName);
+            string childOutput = ResolveChildMergeOutput(component, childType, childFullName, entryName, mergeWith, mergeChildren);
             if (!component.ForceIgnore.Accepts(childOutput, isDirectory: false))
             {
                 continue;
@@ -116,9 +128,52 @@ public class DecomposedMetadataTransformer(RegistryAccess registry, ConvertConte
             writes.Add(WriteInfo.FromUtf8(childOutput, MetadataXmlSerializer.FormatDocument(childRoot)));
         }
 
-        XElement parentRoot = MetadataXmlSerializer.CreateMetadataRoot(component.Type.Name, parentChildren);
-        writes.Add(WriteInfo.FromUtf8(parentOutput, MetadataXmlSerializer.FormatDocument(parentRoot)));
+        bool writeParent = true;
+        if (mergeWith is not null && !string.IsNullOrEmpty(mergeWith.Xml) && parentChildren.Count == 0)
+        {
+            using Stream localStream = mergeWith.Tree.OpenRead(mergeWith.Xml);
+            XDocument localDoc = MetadataXmlSerializer.LoadDocument(localStream);
+            if (localDoc.Root is not null && localDoc.Root.Elements().Any())
+            {
+                // Local parent XML has real values while incoming parent has none (e.g. only child fields retrieved).
+                writeParent = false;
+            }
+        }
+
+        if (writeParent)
+        {
+            XElement parentRoot = MetadataXmlSerializer.CreateMetadataRoot(component.Type.Name, parentChildren);
+            writes.Add(WriteInfo.FromUtf8(parentOutput, MetadataXmlSerializer.FormatDocument(parentRoot)));
+        }
+
         return writes;
+    }
+
+    private static string ResolveChildMergeOutput(
+        SourceComponent parent,
+        MetadataType childType,
+        string childFullName,
+        string entryName,
+        SourceComponent? mergeWith,
+        ComponentSet? mergeChildren)
+    {
+        if (mergeWith is not null && mergeChildren is not null)
+        {
+            var member = new MetadataMember(childFullName, childType.Name);
+            SourceComponent? mergeChild = mergeChildren.GetSourceComponents(member).FirstOrDefault();
+            if (mergeChild is not null && !string.IsNullOrEmpty(mergeChild.Xml))
+            {
+                return mergeChild.Xml;
+            }
+
+            if (childType.UnaddressableWithoutParent == true && !string.IsNullOrEmpty(mergeWith.Xml))
+            {
+                string parentDir = Path.GetDirectoryName(mergeWith.Xml) ?? string.Empty;
+                return Path.Combine(parentDir, $"{entryName}.{childType.Suffix ?? string.Empty}{MetadataPath.MetaXmlSuffix}");
+            }
+        }
+
+        return GetDefaultChildSourceOutput(parent, childType, childFullName);
     }
 
     internal static IReadOnlyList<WriteInfo> FinalizeRecomposition(ConvertContext context)
