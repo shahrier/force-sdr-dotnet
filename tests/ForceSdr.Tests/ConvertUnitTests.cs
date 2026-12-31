@@ -805,4 +805,99 @@ public sealed class ConvertUnitTests
                 MetadataFormat.Metadata,
                 new ConvertOutputOptions { Type = ConvertOutputType.Merge, DefaultDirectory = Path.GetTempPath() }));
     }
+
+    [Fact]
+    public void MetadataXmlSerializer_MatchesFastXmlBuilderFormattingForEmptyElementsEntitiesAndCData()
+    {
+        VirtualTreeContainer tree = VirtualTreeContainer.FromTextFiles(new Dictionary<string, string>
+        {
+            ["/src/objects/Widget__c/Widget__c.object-meta.xml"] =
+                """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+                    <label>Widget</label>
+                    <searchLayouts/>
+                </CustomObject>
+                """,
+            ["/src/objects/Widget__c/validationRules/Quote_Rule.validationRule-meta.xml"] =
+                """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+                    <fullName>Quote_Rule</fullName>
+                    <active>true</active>
+                    <errorConditionFormula>Name = "Test" &amp;&amp; Description__c != 'N/A'</errorConditionFormula>
+                    <errorMessage>Invalid &lt;value&gt;</errorMessage>
+                </ValidationRule>
+                """,
+            ["/src/labels/CustomLabels.labels-meta.xml"] =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                "<CustomLabels xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n" +
+                "    <labels>\n" +
+                "        <fullName>Special_Label</fullName>\n" +
+                "        <language>en_US</language>\n" +
+                "        <protected>false</protected>\n" +
+                "        <shortDescription>Special</shortDescription>\n" +
+                "        <value>Line1 &amp; &lt;tag&gt; 'single' \"double\"\r\nLine2</value>\n" +
+                "        <!-- Keep comment -->\n" +
+                "    </labels>\n" +
+                "    <labels>\n" +
+                "        <fullName>CData_Label</fullName>\n" +
+                "        <language>en_US</language>\n" +
+                "        <protected>false</protected>\n" +
+                "        <shortDescription>CData</shortDescription>\n" +
+                "        <value><![CDATA[a < b & 'c' \"d\"]]></value>\n" +
+                "    </labels>\n" +
+                "</CustomLabels>\n"
+        });
+
+        var converter = new MetadataConverter();
+        ComponentSet set = ComponentSet.FromSource(new FromSourceOptions
+        {
+            FsPaths = ["/src"],
+            Tree = tree,
+            UseFsForceIgnore = false
+        });
+
+        ConvertResult zip = converter.Convert(set, MetadataFormat.Metadata, new ConvertOutputOptions
+        {
+            Type = ConvertOutputType.Zip
+        });
+
+        Assert.NotNull(zip.ZipBuffer);
+        using var ms = new MemoryStream(zip.ZipBuffer, writable: false);
+        using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
+
+        string ReadEntry(string entryPath)
+        {
+            ZipArchiveEntry? entry = archive.GetEntry(entryPath);
+            Assert.NotNull(entry);
+            using var reader = new StreamReader(entry.Open(), Encoding.UTF8);
+            return reader.ReadToEnd();
+        }
+
+        string objectXml = ReadEntry("objects/Widget__c.object");
+        Assert.Contains("    <searchLayouts></searchLayouts>\n", objectXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("<searchLayouts />", objectXml, StringComparison.Ordinal);
+        Assert.Contains(
+            "        <errorConditionFormula>Name = &quot;Test&quot; &amp;&amp; Description__c != &apos;N/A&apos;</errorConditionFormula>\n",
+            objectXml,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "        <errorMessage>Invalid &lt;value&gt;</errorMessage>\n",
+            objectXml,
+            StringComparison.Ordinal);
+        int xmlnsCount = objectXml.Split("xmlns=\"http://soap.sforce.com/2006/04/metadata\"").Length - 1;
+        Assert.Equal(1, xmlnsCount);
+
+        string labelsXml = ReadEntry("labels/CustomLabels.labels");
+        Assert.Contains(
+            "        <value>Line1 &amp; &lt;tag&gt; &apos;single&apos; &quot;double&quot;\nLine2</value>\n",
+            labelsXml,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "        <value><![CDATA[a < b & 'c' \"d\"]]></value>\n",
+            labelsXml,
+            StringComparison.Ordinal);
+        Assert.Contains("        <!-- Keep comment -->\n", labelsXml, StringComparison.Ordinal);
+    }
 }

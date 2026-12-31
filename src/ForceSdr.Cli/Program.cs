@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
@@ -60,7 +62,7 @@ catch (InvalidUiBundleConfigException ex)
 }
 catch (MetadataApiException ex)
 {
-    return Fail(ex.Message, nameof(MetadataApiException), 1);
+    return Fail(ex.Message, nameof(MetadataApiException), 1, ex.FaultCode);
 }
 catch (Exception ex)
 {
@@ -467,13 +469,15 @@ static Task<int> RunClientAsync(string[] args)
 {
     if (args.Length == 0)
     {
-        return Task.FromResult(Fail("Expected client subcommand: list, deploy, or retrieve.", "UsageError", 2));
+        return Task.FromResult(Fail("Expected client subcommand: list, deploy, quick-deploy, cancel-deploy, or retrieve.", "UsageError", 2));
     }
 
     return args[0] switch
     {
         "list" => RunClientListAsync(args[1..]),
         "deploy" => RunClientDeployAsync(args[1..]),
+        "quick-deploy" => RunClientQuickDeployAsync(args[1..]),
+        "cancel-deploy" => RunClientCancelDeployAsync(args[1..]),
         "retrieve" => RunClientRetrieveAsync(args[1..]),
         _ => Task.FromResult(Fail($"Unknown client subcommand '{args[0]}'.", "UsageError", 2))
     };
@@ -561,6 +565,8 @@ static async Task<int> RunClientDeployAsync(string[] args)
     bool ignoreWarnings = false;
     bool rollbackOnError = true;
     bool useForceIgnore = true;
+    int? pollIntervalMs = null;
+    int? timeoutSeconds = null;
     var includeMembers = new List<MetadataMember>();
     var presets = new List<string>();
 
@@ -620,6 +626,14 @@ static async Task<int> RunClientDeployAsync(string[] args)
                 presets.Add(RequireValue(args, ref i, "--preset"));
                 break;
 
+            case "--poll-interval-ms":
+                pollIntervalMs = ParsePositiveInt(RequireValue(args, ref i, "--poll-interval-ms"), "--poll-interval-ms");
+                break;
+
+            case "--timeout-seconds":
+                timeoutSeconds = ParsePositiveInt(RequireValue(args, ref i, "--timeout-seconds"), "--timeout-seconds");
+                break;
+
             default:
                 if (targetPath is not null)
                 {
@@ -633,7 +647,7 @@ static async Task<int> RunClientDeployAsync(string[] args)
 
     if (string.IsNullOrEmpty(targetPath))
     {
-        return Fail("Usage: force-sdr client deploy <path> [--check-only] [--rest] [--test-level <level>] [--run-tests <cls>...] [--ignore-warnings] [--no-rollback] [--include <Type:FullName>...] [--preset <name>...] [--no-forceignore] [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]", "UsageError", 2);
+        return Fail("Usage: force-sdr client deploy <path> [--check-only] [--rest] [--test-level <level>] [--run-tests <cls>...] [--ignore-warnings] [--no-rollback] [--include <Type:FullName>...] [--preset <name>...] [--no-forceignore] [--poll-interval-ms <ms>] [--timeout-seconds <sec>] [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]", "UsageError", 2);
     }
 
     (string resolvedUrl, string resolvedToken) = ResolveAuth(instanceUrl, directToken: null, accessTokenEnv, tokenFromStdin);
@@ -650,10 +664,134 @@ static async Task<int> RunClientDeployAsync(string[] args)
         ignoreWarnings,
         rollbackOnError,
         useForceIgnore,
-        includeMembers);
+        includeMembers,
+        CreatePollingOptions(pollIntervalMs, timeoutSeconds));
 
     WriteJson(result, CliJsonContext.Default.CliClientDeployResultDto);
     return result.Success ? 0 : 1;
+}
+
+static async Task<int> RunClientQuickDeployAsync(string[] args)
+{
+    string? validationId = null;
+    bool useRest = false;
+    string? instanceUrl = null;
+    string accessTokenEnv = "SF_ACCESS_TOKEN";
+    bool tokenFromStdin = false;
+    string apiVersion = DefaultApiVersion;
+    int? pollIntervalMs = null;
+    int? timeoutSeconds = null;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--validation-id":
+                validationId = RequireValue(args, ref i, "--validation-id");
+                break;
+
+            case "--rest":
+                useRest = true;
+                break;
+
+            case "--instance-url":
+                instanceUrl = RequireValue(args, ref i, "--instance-url");
+                break;
+
+            case "--access-token-env":
+                accessTokenEnv = RequireValue(args, ref i, "--access-token-env");
+                break;
+
+            case "--access-token-stdin":
+                tokenFromStdin = true;
+                break;
+
+            case "--api-version":
+                apiVersion = RequireValue(args, ref i, "--api-version");
+                break;
+
+            case "--poll-interval-ms":
+                pollIntervalMs = ParsePositiveInt(RequireValue(args, ref i, "--poll-interval-ms"), "--poll-interval-ms");
+                break;
+
+            case "--timeout-seconds":
+                timeoutSeconds = ParsePositiveInt(RequireValue(args, ref i, "--timeout-seconds"), "--timeout-seconds");
+                break;
+
+            default:
+                return Fail($"Unexpected argument '{args[i]}'.", "UsageError", 2);
+        }
+    }
+
+    if (string.IsNullOrWhiteSpace(validationId))
+    {
+        return Fail("Usage: force-sdr client quick-deploy --validation-id <id> [--rest] [--poll-interval-ms <ms>] [--timeout-seconds <sec>] [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]", "UsageError", 2);
+    }
+
+    (string resolvedUrl, string resolvedToken) = ResolveAuth(instanceUrl, directToken: null, accessTokenEnv, tokenFromStdin);
+    CliClientDeployResultDto result = await ExecuteClientQuickDeployAsync(
+        resolvedUrl,
+        resolvedToken,
+        apiVersion,
+        validationId,
+        useRest,
+        CreatePollingOptions(pollIntervalMs, timeoutSeconds));
+
+    WriteJson(result, CliJsonContext.Default.CliClientDeployResultDto);
+    return result.Success ? 0 : 1;
+}
+
+static async Task<int> RunClientCancelDeployAsync(string[] args)
+{
+    string? deployId = null;
+    string? instanceUrl = null;
+    string accessTokenEnv = "SF_ACCESS_TOKEN";
+    bool tokenFromStdin = false;
+    string apiVersion = DefaultApiVersion;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--deploy-id":
+                deployId = RequireValue(args, ref i, "--deploy-id");
+                break;
+
+            case "--instance-url":
+                instanceUrl = RequireValue(args, ref i, "--instance-url");
+                break;
+
+            case "--access-token-env":
+                accessTokenEnv = RequireValue(args, ref i, "--access-token-env");
+                break;
+
+            case "--access-token-stdin":
+                tokenFromStdin = true;
+                break;
+
+            case "--api-version":
+                apiVersion = RequireValue(args, ref i, "--api-version");
+                break;
+
+            default:
+                return Fail($"Unexpected argument '{args[i]}'.", "UsageError", 2);
+        }
+    }
+
+    if (string.IsNullOrWhiteSpace(deployId))
+    {
+        return Fail("Usage: force-sdr client cancel-deploy --deploy-id <id> [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]", "UsageError", 2);
+    }
+
+    (string resolvedUrl, string resolvedToken) = ResolveAuth(instanceUrl, directToken: null, accessTokenEnv, tokenFromStdin);
+    CliClientCancelDeployResultDto result = await ExecuteClientCancelDeployAsync(
+        resolvedUrl,
+        resolvedToken,
+        apiVersion,
+        deployId);
+
+    WriteJson(result, CliJsonContext.Default.CliClientCancelDeployResultDto);
+    return 0;
 }
 
 static async Task<int> RunClientRetrieveAsync(string[] args)
@@ -666,6 +804,8 @@ static async Task<int> RunClientRetrieveAsync(string[] args)
     string accessTokenEnv = "SF_ACCESS_TOKEN";
     bool tokenFromStdin = false;
     string apiVersion = DefaultApiVersion;
+    int? pollIntervalMs = null;
+    int? timeoutSeconds = null;
     var includeMembers = new List<MetadataMember>();
     var presets = new List<string>();
 
@@ -713,6 +853,14 @@ static async Task<int> RunClientRetrieveAsync(string[] args)
                 apiVersion = RequireValue(args, ref i, "--api-version");
                 break;
 
+            case "--poll-interval-ms":
+                pollIntervalMs = ParsePositiveInt(RequireValue(args, ref i, "--poll-interval-ms"), "--poll-interval-ms");
+                break;
+
+            case "--timeout-seconds":
+                timeoutSeconds = ParsePositiveInt(RequireValue(args, ref i, "--timeout-seconds"), "--timeout-seconds");
+                break;
+
             default:
                 return Fail($"Unexpected argument '{args[i]}'.", "UsageError", 2);
         }
@@ -720,7 +868,7 @@ static async Task<int> RunClientRetrieveAsync(string[] args)
 
     if (string.IsNullOrEmpty(outputDir) || (string.IsNullOrEmpty(sourcePath) && includeMembers.Count == 0))
     {
-        return Fail("Usage: force-sdr client retrieve --output-dir <dir> [--source-path <path>] [--include <Type:FullName>...] [--format <source|metadata>] [--merge] [--preset <name>...] [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]", "UsageError", 2);
+        return Fail("Usage: force-sdr client retrieve --output-dir <dir> [--source-path <path>] [--include <Type:FullName>...] [--format <source|metadata>] [--merge] [--preset <name>...] [--poll-interval-ms <ms>] [--timeout-seconds <sec>] [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]", "UsageError", 2);
     }
 
     (string resolvedUrl, string resolvedToken) = ResolveAuth(instanceUrl, directToken: null, accessTokenEnv, tokenFromStdin);
@@ -733,7 +881,8 @@ static async Task<int> RunClientRetrieveAsync(string[] args)
         sourcePath,
         includeMembers,
         formatStr,
-        merge);
+        merge,
+        CreatePollingOptions(pollIntervalMs, timeoutSeconds));
 
     WriteJson(result, CliJsonContext.Default.CliClientRetrieveResultDto);
     return result.Success ? 0 : 1;
@@ -742,43 +891,82 @@ static async Task<int> RunClientRetrieveAsync(string[] args)
 static async Task<int> RunStdioAsync()
 {
     var defaultRegistry = new RegistryAccess();
+    using var sharedHttp = new HttpClient(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+        AutomaticDecompression = DecompressionMethods.All,
+        MaxConnectionsPerServer = 16
+    });
+    using var concurrency = new SemaphoreSlim(16, 16);
+    var inFlight = new List<Task>();
+
     string? line;
-    while ((line = Console.In.ReadLine()) is not null)
+    while ((line = await Console.In.ReadLineAsync()) is not null)
     {
         if (string.IsNullOrWhiteSpace(line))
         {
             continue;
         }
 
-        string? reqId = null;
+        CliRpcRequestDto? request;
         try
         {
-            CliRpcRequestDto? request = JsonSerializer.Deserialize(line, CliNdjsonContext.Default.CliRpcRequestDto);
-            if (request is null || string.IsNullOrEmpty(request.Method))
-            {
-                WriteRpcError(null, "Invalid JSON-RPC request: missing 'method'.", "InvalidRequest");
-                continue;
-            }
-
-            reqId = request.Id;
-            if (string.Equals(request.Method, "shutdown", StringComparison.Ordinal))
-            {
-                WriteRpcOk(reqId, new CliShutdownResultDto(true), CliNdjsonContext.Default.CliShutdownResultDto);
-                return 0;
-            }
-
-            await DispatchRpcAsync(defaultRegistry, reqId, request.Method, request.Params);
+            request = JsonSerializer.Deserialize(line, CliNdjsonContext.Default.CliRpcRequestDto);
         }
         catch (Exception ex)
         {
-            WriteRpcError(reqId, ex.Message, ex.GetType().Name);
+            WriteRpcError(null, ex.Message, ex.GetType().Name);
+            continue;
         }
+
+        if (request is null || string.IsNullOrEmpty(request.Method))
+        {
+            WriteRpcError(null, "Invalid JSON-RPC request: missing 'method'.", "InvalidRequest");
+            continue;
+        }
+
+        string? reqId = request.Id;
+        if (string.Equals(request.Method, "shutdown", StringComparison.Ordinal))
+        {
+            await Task.WhenAll(inFlight);
+            WriteRpcOk(reqId, new CliShutdownResultDto(true), CliNdjsonContext.Default.CliShutdownResultDto);
+            return 0;
+        }
+
+        if (inFlight.Count >= 32)
+        {
+            inFlight.RemoveAll(static t => t.IsCompleted);
+        }
+
+        string method = request.Method;
+        JsonElement? parameters = request.Params;
+        inFlight.Add(Task.Run(async () =>
+        {
+            await concurrency.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await DispatchRpcAsync(defaultRegistry, sharedHttp, reqId, method, parameters).ConfigureAwait(false);
+            }
+            catch (MetadataApiException ex)
+            {
+                WriteRpcError(reqId, ex.Message, ex.GetType().Name, ex.FaultCode);
+            }
+            catch (Exception ex)
+            {
+                WriteRpcError(reqId, ex.Message, ex.GetType().Name);
+            }
+            finally
+            {
+                concurrency.Release();
+            }
+        }));
     }
 
+    await Task.WhenAll(inFlight);
     return 0;
 }
 
-static async Task DispatchRpcAsync(RegistryAccess defaultRegistry, string? id, string method, JsonElement? parameters)
+static async Task DispatchRpcAsync(RegistryAccess defaultRegistry, HttpClient sharedHttp, string? id, string method, JsonElement? parameters)
 {
     switch (method)
     {
@@ -892,7 +1080,7 @@ static async Task DispatchRpcAsync(RegistryAccess defaultRegistry, string? id, s
                 .Select(q => new ListMetadataQuery(q.Type, q.Folder))
                 .ToList();
             CliClientListResultDto res = await ExecuteClientListAsync(
-                reg, url, token, p.ApiVersion ?? DefaultApiVersion, queries);
+                reg, url, token, p.ApiVersion ?? DefaultApiVersion, queries, sharedHttp);
             WriteRpcOk(id, res, CliNdjsonContext.Default.CliClientListResultDto);
             break;
         }
@@ -918,8 +1106,40 @@ static async Task DispatchRpcAsync(RegistryAccess defaultRegistry, string? id, s
                 p.IgnoreWarnings ?? false,
                 p.RollbackOnError ?? true,
                 p.UseForceIgnore ?? true,
-                include);
+                include,
+                CreatePollingOptions(p.PollIntervalMs, p.TimeoutSeconds),
+                sharedHttp);
             WriteRpcOk(id, res, CliNdjsonContext.Default.CliClientDeployResultDto);
+            break;
+        }
+
+        case "client.quickDeploy":
+        {
+            CliClientQuickDeployParams p = DeserializeParams(parameters, CliNdjsonContext.Default.CliClientQuickDeployParams);
+            (string url, string token) = ResolveAuth(p.InstanceUrl, p.AccessToken, "SF_ACCESS_TOKEN", tokenFromStdin: false);
+            CliClientDeployResultDto res = await ExecuteClientQuickDeployAsync(
+                url,
+                token,
+                p.ApiVersion ?? DefaultApiVersion,
+                p.ValidationId,
+                p.UseRest ?? false,
+                CreatePollingOptions(p.PollIntervalMs, p.TimeoutSeconds),
+                sharedHttp);
+            WriteRpcOk(id, res, CliNdjsonContext.Default.CliClientDeployResultDto);
+            break;
+        }
+
+        case "client.cancelDeploy":
+        {
+            CliClientCancelDeployParams p = DeserializeParams(parameters, CliNdjsonContext.Default.CliClientCancelDeployParams);
+            (string url, string token) = ResolveAuth(p.InstanceUrl, p.AccessToken, "SF_ACCESS_TOKEN", tokenFromStdin: false);
+            CliClientCancelDeployResultDto res = await ExecuteClientCancelDeployAsync(
+                url,
+                token,
+                p.ApiVersion ?? DefaultApiVersion,
+                p.DeployId,
+                sharedHttp);
+            WriteRpcOk(id, res, CliNdjsonContext.Default.CliClientCancelDeployResultDto);
             break;
         }
 
@@ -940,7 +1160,9 @@ static async Task DispatchRpcAsync(RegistryAccess defaultRegistry, string? id, s
                 p.SourcePath,
                 include,
                 p.Format ?? "source",
-                p.Merge ?? false);
+                p.Merge ?? false,
+                CreatePollingOptions(p.PollIntervalMs, p.TimeoutSeconds),
+                sharedHttp);
             WriteRpcOk(id, res, CliNdjsonContext.Default.CliClientRetrieveResultDto);
             break;
         }
@@ -999,25 +1221,54 @@ static async Task<CliClientListResultDto> ExecuteClientListAsync(
     string instanceUrl,
     string accessToken,
     string apiVersion,
-    IReadOnlyList<ListMetadataQuery> queries)
+    IReadOnlyList<ListMetadataQuery> queries,
+    HttpClient? httpClient = null)
 {
     var connection = new StaticMetadataConnection(new Uri(instanceUrl), accessToken, apiVersion);
-    using var client = new MetadataApiClient(connection, registry: registry);
+    using var client = new MetadataApiClient(connection, httpClient: httpClient, registry: registry);
     IReadOnlyList<FileProperties> items = await client.ListMetadataAsync(queries);
     var dtos = items
         .OrderBy(i => i.Type, StringComparer.Ordinal)
         .ThenBy(i => i.FullName, StringComparer.Ordinal)
-        .Select(i => new CliFilePropertiesDto(
-            i.Type,
-            i.FullName,
-            i.FileName,
-            i.Id,
-            i.CreatedDate,
-            i.LastModifiedDate,
-            i.ManageableState,
-            i.NamespacePrefix))
+        .Select(ToFilePropertiesDto)
         .ToList();
     return new CliClientListResultDto(connection.ApiVersion, dtos.Count, dtos);
+}
+
+static int ParsePositiveInt(string value, string name)
+{
+    if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) || parsed <= 0)
+    {
+        throw new ArgumentException($"Invalid value '{value}' for '{name}'. Expected a positive integer.");
+    }
+
+    return parsed;
+}
+
+static PollingOptions? CreatePollingOptions(int? pollIntervalMs, int? timeoutSeconds)
+{
+    if (pollIntervalMs is null && timeoutSeconds is null)
+    {
+        return null;
+    }
+
+    if (pollIntervalMs is <= 0)
+    {
+        throw new ArgumentException($"Invalid pollIntervalMs '{pollIntervalMs}'. Expected a positive integer.");
+    }
+
+    if (timeoutSeconds is <= 0)
+    {
+        throw new ArgumentException($"Invalid timeoutSeconds '{timeoutSeconds}'. Expected a positive integer.");
+    }
+
+    PollingOptions defaults = PollingOptions.Default;
+    return new PollingOptions
+    {
+        PollInterval = pollIntervalMs is int ms ? TimeSpan.FromMilliseconds(ms) : defaults.PollInterval,
+        Timeout = timeoutSeconds is int sec ? TimeSpan.FromSeconds(sec) : defaults.Timeout,
+        MaxRetryableErrors = defaults.MaxRetryableErrors
+    };
 }
 
 static async Task<CliClientDeployResultDto> ExecuteClientDeployAsync(
@@ -1033,7 +1284,9 @@ static async Task<CliClientDeployResultDto> ExecuteClientDeployAsync(
     bool ignoreWarnings,
     bool rollbackOnError,
     bool useForceIgnore,
-    IReadOnlyList<MetadataMember> includeMembers)
+    IReadOnlyList<MetadataMember> includeMembers,
+    PollingOptions? polling,
+    HttpClient? httpClient = null)
 {
     TestLevel? testLevel = null;
     if (!string.IsNullOrEmpty(testLevelStr))
@@ -1058,7 +1311,7 @@ static async Task<CliClientDeployResultDto> ExecuteClientDeployAsync(
     set.SourceApiVersion = apiVersion;
 
     var connection = new StaticMetadataConnection(new Uri(instanceUrl), accessToken, apiVersion);
-    using var client = new MetadataApiClient(connection, registry: registry);
+    using var client = new MetadataApiClient(connection, httpClient: httpClient, registry: registry, defaultPollingOptions: polling);
     DeployOperationResult result = await client.DeployAsync(
         set,
         new DeployOptions
@@ -1070,12 +1323,100 @@ static async Task<CliClientDeployResultDto> ExecuteClientDeployAsync(
             IgnoreWarnings = ignoreWarnings,
             RollbackOnError = rollbackOnError,
             SinglePackage = true
-        });
+        },
+        polling: polling);
 
+    return ToDeployResultDto(result, useRest);
+}
+
+static async Task<CliClientDeployResultDto> ExecuteClientQuickDeployAsync(
+    string instanceUrl,
+    string accessToken,
+    string apiVersion,
+    string validationId,
+    bool useRest,
+    PollingOptions? polling,
+    HttpClient? httpClient = null)
+{
+    if (string.IsNullOrWhiteSpace(validationId))
+    {
+        throw new ArgumentException("Validation ID must not be empty.");
+    }
+
+    PollingOptions effectivePolling = polling ?? PollingOptions.Default;
+    var connection = new StaticMetadataConnection(new Uri(instanceUrl), accessToken, apiVersion);
+    using var client = new MetadataApiClient(connection, httpClient: httpClient, defaultPollingOptions: effectivePolling);
+
+    string deployId = await client.DeployRecentValidationAsync(validationId.Trim(), useRest);
+    if (string.IsNullOrWhiteSpace(deployId))
+    {
+        throw new MetadataApiException("deployRecentValidation returned an empty deploy ID.");
+    }
+
+    DateTimeOffset deadline = DateTimeOffset.UtcNow + effectivePolling.Timeout;
+    while (true)
+    {
+        DeployStatus status = await client.CheckDeployStatusAsync(deployId, includeDetails: true, useRest);
+        if (status.Done)
+        {
+            return ToDeployResultDto(
+                new DeployOperationResult(status, Components: null, ZipSize: 0, ZipFileCount: null),
+                useRest);
+        }
+
+        if (DateTimeOffset.UtcNow >= deadline)
+        {
+            throw new MetadataApiException(
+                $"Quick deploy polling timed out after {effectivePolling.Timeout}. Process Id = {deployId}");
+        }
+
+        await Task.Delay(effectivePolling.PollInterval);
+    }
+}
+
+static async Task<CliClientCancelDeployResultDto> ExecuteClientCancelDeployAsync(
+    string instanceUrl,
+    string accessToken,
+    string apiVersion,
+    string deployId,
+    HttpClient? httpClient = null)
+{
+    if (string.IsNullOrWhiteSpace(deployId))
+    {
+        throw new ArgumentException("Deploy ID must not be empty.");
+    }
+
+    var connection = new StaticMetadataConnection(new Uri(instanceUrl), accessToken, apiVersion);
+    using var client = new MetadataApiClient(connection, httpClient: httpClient);
+    CancelDeployResult result = await client.CancelDeployAsync(deployId.Trim());
+    return new CliClientCancelDeployResultDto(result.Id, result.Done);
+}
+
+static CliClientDeployResultDto ToDeployResultDto(DeployOperationResult result, bool usedRest)
+{
     var frDtos = result.GetFileResponses().Select(ToFileResponseDto).ToList();
     var diagDtos = result.GetDiagnostics()
         .Select(d => new CliDiagnosticDto(d.Error, d.ProblemType, d.FilePath, d.LineNumber, d.ColumnNumber))
         .ToList();
+    var failureDtos = result.Status.Details?.ComponentFailures
+        .Select(f => new CliDeployFailureDto(
+            f.ComponentType,
+            f.FullName,
+            f.FileName,
+            f.Problem,
+            f.ProblemType,
+            f.LineNumber,
+            f.ColumnNumber))
+        .ToList() ?? [];
+    var testFailureDtos = result.Status.Details?.RunTestResult?.Failures
+        .Select(f => new CliTestFailureDto(
+            f.Name,
+            f.MethodName,
+            f.Message,
+            f.StackTrace,
+            f.Type,
+            f.Time))
+        .ToList() ?? [];
 
     return new CliClientDeployResultDto(
         result.Status.Id,
@@ -1083,7 +1424,7 @@ static async Task<CliClientDeployResultDto> ExecuteClientDeployAsync(
         result.Status.Success,
         result.Status.Done,
         result.Status.CheckOnly,
-        useRest,
+        usedRest,
         result.Status.NumberComponentsDeployed,
         result.Status.NumberComponentsTotal,
         result.Status.NumberComponentErrors,
@@ -1092,7 +1433,9 @@ static async Task<CliClientDeployResultDto> ExecuteClientDeployAsync(
         result.Status.NumberTestErrors,
         result.Status.ErrorMessage,
         frDtos,
-        diagDtos);
+        diagDtos,
+        failureDtos,
+        testFailureDtos);
 }
 
 static async Task<CliClientRetrieveResultDto> ExecuteClientRetrieveAsync(
@@ -1104,7 +1447,9 @@ static async Task<CliClientRetrieveResultDto> ExecuteClientRetrieveAsync(
     string? sourcePath,
     IReadOnlyList<MetadataMember> includeMembers,
     string formatStr,
-    bool merge)
+    bool merge,
+    PollingOptions? polling,
+    HttpClient? httpClient = null)
 {
     MetadataFormat targetFormat = formatStr.ToLowerInvariant() switch
     {
@@ -1134,14 +1479,21 @@ static async Task<CliClientRetrieveResultDto> ExecuteClientRetrieveAsync(
     set.SourceApiVersion = apiVersion;
 
     var connection = new StaticMetadataConnection(new Uri(instanceUrl), accessToken, apiVersion);
-    using var client = new MetadataApiClient(connection, registry: registry);
+    using var client = new MetadataApiClient(connection, httpClient: httpClient, registry: registry, defaultPollingOptions: polling);
     RetrieveOperationResult result = await client.RetrieveToDirectoryAsync(
         set,
         Path.GetFullPath(outputDir),
         targetFormat,
+        polling: polling,
         merge: merge);
 
     var frDtos = result.GetFileResponses().Select(ToFileResponseDto).ToList();
+    var msgDtos = result.Status.Messages
+        .Select(m => new CliRetrieveMessageDto(m.FileName, m.Problem))
+        .ToList();
+    var fpDtos = result.Status.FileProperties
+        .Select(ToFilePropertiesDto)
+        .ToList();
     return new CliClientRetrieveResultDto(
         result.Status.Id,
         result.Status.Status.ToString(),
@@ -1150,8 +1502,27 @@ static async Task<CliClientRetrieveResultDto> ExecuteClientRetrieveAsync(
         result.OutputDirectory,
         result.ZipBytes?.Length ?? 0,
         result.WrittenFiles?.Order(StringComparer.Ordinal).ToArray() ?? [],
-        frDtos);
+        frDtos,
+        result.Status.ErrorMessage,
+        result.Status.ErrorStatusCode,
+        msgDtos,
+        fpDtos);
 }
+
+static CliFilePropertiesDto ToFilePropertiesDto(FileProperties i) =>
+    new(
+        i.Type,
+        i.FullName,
+        i.FileName,
+        i.Id,
+        i.CreatedDate,
+        i.LastModifiedDate,
+        i.ManageableState,
+        i.NamespacePrefix,
+        i.CreatedById,
+        i.CreatedByName,
+        i.LastModifiedById,
+        i.LastModifiedByName);
 
 static CliFileResponseDto ToFileResponseDto(FileResponse r) =>
     new(r.FullName, r.Type, r.State.ToString(), r.FilePath, r.Error, r.ProblemType, r.LineNumber, r.ColumnNumber);
@@ -1374,6 +1745,7 @@ static CliComponentDto ToComponentDto(SourceComponent component, string? relativ
     return new CliComponentDto(
         component.Type.Id,
         component.Type.Name,
+        component.Type.DirectoryName,
         component.Name,
         component.FullName,
         component.IsAddressable,
@@ -1428,22 +1800,28 @@ static void WriteRpcOk<T>(string? id, T result, JsonTypeInfo<T> typeInfo)
     string json = JsonSerializer.Serialize(
         new CliRpcResponseDto(id, Ok: true, element, Error: null),
         CliNdjsonContext.Default.CliRpcResponseDto);
-    Console.Out.WriteLine(json);
-    Console.Out.Flush();
+    lock (StdioSync.StdoutLock)
+    {
+        Console.Out.WriteLine(json);
+        Console.Out.Flush();
+    }
 }
 
-static void WriteRpcError(string? id, string message, string type)
+static void WriteRpcError(string? id, string message, string type, string? errorCode = null)
 {
     string json = JsonSerializer.Serialize(
-        new CliRpcResponseDto(id, Ok: false, Result: null, new CliErrorDto(message, type)),
+        new CliRpcResponseDto(id, Ok: false, Result: null, new CliErrorDto(message, type, errorCode)),
         CliNdjsonContext.Default.CliRpcResponseDto);
-    Console.Out.WriteLine(json);
-    Console.Out.Flush();
+    lock (StdioSync.StdoutLock)
+    {
+        Console.Out.WriteLine(json);
+        Console.Out.Flush();
+    }
 }
 
-static int Fail(string message, string type, int exitCode)
+static int Fail(string message, string type, int exitCode, string? errorCode = null)
 {
-    string json = JsonSerializer.Serialize(new CliErrorDto(message, type), CliJsonContext.Default.CliErrorDto);
+    string json = JsonSerializer.Serialize(new CliErrorDto(message, type, errorCode), CliJsonContext.Default.CliErrorDto);
     Console.Error.WriteLine(json);
     return exitCode;
 }
@@ -1463,10 +1841,17 @@ static void PrintHelp()
           force-sdr manifest parse <package.xml> [--preset <name>...]
           force-sdr convert <path> --format <metadata|source> [--output-dir <dir> | --output-zip <file> | --base64] [--api-version 68.0] [--include <Type:FullName>...] [--preset <name>...] [--no-forceignore]
           force-sdr client list --type <Type[:Folder]>... [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0] [--preset <name>...]
-          force-sdr client deploy <path> [--check-only] [--rest] [--test-level <level>] [--run-tests <cls>...] [--ignore-warnings] [--no-rollback] [--include <Type:FullName>...] [--preset <name>...] [--no-forceignore] [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]
-          force-sdr client retrieve --output-dir <dir> [--source-path <path>] [--include <Type:FullName>...] [--format <source|metadata>] [--merge] [--preset <name>...] [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]
+          force-sdr client deploy <path> [--check-only] [--rest] [--test-level <level>] [--run-tests <cls>...] [--ignore-warnings] [--no-rollback] [--include <Type:FullName>...] [--preset <name>...] [--no-forceignore] [--poll-interval-ms <ms>] [--timeout-seconds <sec>] [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]
+          force-sdr client quick-deploy --validation-id <id> [--rest] [--poll-interval-ms <ms>] [--timeout-seconds <sec>] [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]
+          force-sdr client cancel-deploy --deploy-id <id> [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]
+          force-sdr client retrieve --output-dir <dir> [--source-path <path>] [--include <Type:FullName>...] [--format <source|metadata>] [--merge] [--preset <name>...] [--poll-interval-ms <ms>] [--timeout-seconds <sec>] [--instance-url <url>] [--access-token-env <VAR> | --access-token-stdin] [--api-version 68.0]
           force-sdr stdio
 
         Presets: decomposeCustomLabels (alias: decomposeCustomLabelsBeta2), decomposePermissionSet (alias: decomposePermissionSetBeta2)
         """);
+}
+
+file static class StdioSync
+{
+    public static readonly Lock StdoutLock = new();
 }

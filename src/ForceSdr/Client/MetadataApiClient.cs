@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Net;
 using System.Xml.Linq;
 using ForceSdr.Collections;
 using ForceSdr.Convert;
@@ -39,7 +40,11 @@ public sealed class MetadataApiClient : IDisposable
         _connection = connection;
         if (httpClient is null)
         {
-            _httpClient = new HttpClient();
+            _httpClient = new HttpClient(new SocketsHttpHandler
+            {
+                AutomaticDecompression = DecompressionMethods.All,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+            });
             _ownsHttpClient = true;
         }
         else

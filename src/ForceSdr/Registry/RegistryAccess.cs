@@ -172,7 +172,8 @@ public sealed class RegistryAccess
     /// </summary>
     public IReadOnlyList<MetadataType> GetStrictFolderTypes()
     {
-        if (_strictFolderTypes is null)
+        IReadOnlyList<MetadataType>? cached = Volatile.Read(ref _strictFolderTypes);
+        if (cached is null)
         {
             var list = new List<MetadataType>(Registry.StrictDirectoryNames.Count);
             foreach (string typeId in Registry.StrictDirectoryNames.Values)
@@ -180,10 +181,10 @@ public sealed class RegistryAccess
                 list.Add(Registry.Types[typeId]);
             }
 
-            _strictFolderTypes = list;
+            cached = Interlocked.CompareExchange(ref _strictFolderTypes, list, null) ?? list;
         }
 
-        return _strictFolderTypes;
+        return cached;
     }
 
     /// <summary>
@@ -191,7 +192,8 @@ public sealed class RegistryAccess
     /// </summary>
     public IReadOnlyList<MetadataType> GetFolderContentTypes()
     {
-        if (_folderContentTypes is null)
+        IReadOnlyList<MetadataType>? cached = Volatile.Read(ref _folderContentTypes);
+        if (cached is null)
         {
             var list = new List<MetadataType>();
             foreach (MetadataType type in Registry.Types.Values)
@@ -202,10 +204,10 @@ public sealed class RegistryAccess
                 }
             }
 
-            _folderContentTypes = list;
+            cached = Interlocked.CompareExchange(ref _folderContentTypes, list, null) ?? list;
         }
 
-        return _folderContentTypes;
+        return cached;
     }
 
     /// <summary>
@@ -213,7 +215,8 @@ public sealed class RegistryAccess
     /// </summary>
     public IReadOnlyList<MetadataType> GetAliasTypes()
     {
-        if (_aliasTypes is null)
+        IReadOnlyList<MetadataType>? cached = Volatile.Read(ref _aliasTypes);
+        if (cached is null)
         {
             var list = new List<MetadataType>();
             foreach (MetadataType type in Registry.Types.Values)
@@ -224,10 +227,10 @@ public sealed class RegistryAccess
                 }
             }
 
-            _aliasTypes = list;
+            cached = Interlocked.CompareExchange(ref _aliasTypes, list, null) ?? list;
         }
 
-        return _aliasTypes;
+        return cached;
     }
 
     /// <summary>
@@ -235,7 +238,8 @@ public sealed class RegistryAccess
     /// </summary>
     public IReadOnlyList<MetadataType> GetEnrichmentTypes()
     {
-        if (_enrichmentTypes is null)
+        IReadOnlyList<MetadataType>? cached = Volatile.Read(ref _enrichmentTypes);
+        if (cached is null)
         {
             var list = new List<MetadataType>();
             foreach (MetadataType type in Registry.Types.Values)
@@ -246,10 +250,10 @@ public sealed class RegistryAccess
                 }
             }
 
-            _enrichmentTypes = list;
+            cached = Interlocked.CompareExchange(ref _enrichmentTypes, list, null) ?? list;
         }
 
-        return _enrichmentTypes;
+        return cached;
     }
 
     /// <summary>

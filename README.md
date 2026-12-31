@@ -1,7 +1,7 @@
 # force-sdr-dotnet (`ForceSdr`)
 
 [![CI](https://img.shields.io/github/actions/workflow/status/shahrier/force-sdr-dotnet/ci.yml?branch=main&label=CI)](https://github.com/shahrier/force-sdr-dotnet/actions/workflows/ci.yml)
-[![NuGet](https://img.shields.io/nuget/vpre/ForceSdr?label=NuGet)](https://www.nuget.org/packages/ForceSdr)
+[![NuGet](https://img.shields.io/nuget/v/ForceSdr?label=NuGet)](https://www.nuget.org/packages/ForceSdr)
 [![License](https://img.shields.io/github/license/shahrier/force-sdr-dotnet)](https://github.com/shahrier/force-sdr-dotnet/blob/main/LICENSE)
 
 A Native-AOT-friendly C#/.NET 10 port of Salesforce's [`@salesforce/source-deploy-retrieve`](https://github.com/forcedotcom/source-deploy-retrieve) (upstream baseline: `13.18.0`, Apache-2.0 registry data embedded).
@@ -36,10 +36,10 @@ A Native-AOT-friendly C#/.NET 10 port of Salesforce's [`@salesforce/source-deplo
 
 ## Quick Start
 
-Install from [NuGet.org](https://www.nuget.org/packages/ForceSdr) (currently in preview) or reference [ForceSdr.csproj](https://github.com/shahrier/force-sdr-dotnet/blob/main/src/ForceSdr/ForceSdr.csproj) directly:
+Install from [NuGet.org](https://www.nuget.org/packages/ForceSdr) or reference [ForceSdr.csproj](https://github.com/shahrier/force-sdr-dotnet/blob/main/src/ForceSdr/ForceSdr.csproj) directly:
 
 ```sh
-dotnet add package ForceSdr --prerelease
+dotnet add package ForceSdr
 ```
 
 ```csharp
@@ -73,10 +73,12 @@ export SF_INSTANCE_URL="https://example.my.salesforce.com"
 export SF_ACCESS_TOKEN="<token>"
 force-sdr client list --type ApexClass --type ReportFolder
 force-sdr client deploy force-app --check-only --rest
+force-sdr client quick-deploy --validation-id 0Af... [--rest]
+force-sdr client cancel-deploy --deploy-id 0Af...
 force-sdr client retrieve --output-dir force-app --include ApexClass:AccountService --merge
 ```
 
-Persistent `stdio` mode accepts newline-delimited JSON-RPC requests on stdin and flushes one JSON line per response on stdout:
+Persistent `stdio` mode multiplexes concurrent requests by `id` over a single shared keep-alive HTTP client with automatic gzip decompression. Write newline-delimited JSON-RPC requests on stdin and read one JSON response line per `id` on stdout:
 
 ```json
 {"id":"1","method":"version"}
@@ -84,7 +86,19 @@ Persistent `stdio` mode accepts newline-delimited JSON-RPC requests on stdin and
 {"id":"3","method":"shutdown"}
 ```
 
-Supported RPC methods: `version`, `registry.lookup`, `registry.suffix`, `registry.standardValueSets`, `resolve`, `manifest.generate`, `manifest.parse`, `convert`, `client.list`, `client.deploy`, `client.retrieve`, and `shutdown`.
+Supported RPC methods: `version`, `registry.lookup`, `registry.suffix`, `registry.standardValueSets`, `resolve`, `manifest.generate`, `manifest.parse`, `convert`, `client.list`, `client.deploy`, `client.quickDeploy`, `client.cancelDeploy`, `client.retrieve`, and `shutdown`.
+
+## Benchmarks
+
+Measured against Node `@salesforce/source-deploy-retrieve@13.18.0` / `jsforce` on a Salesforce API `68.0` sandbox using a single multiplexed `force-sdr stdio` worker (gzip + HTTP keep-alive):
+
+| Workload | `force-sdr` | Node SDR / `jsforce` | Speedup |
+| --- | ---: | ---: | ---: |
+| `listMetadata` (`ApexClass`, 9,241 items) | `940 ms` | `6,243 ms` | **6.64× faster** |
+| Warm sequential `listMetadata` (7 types, 14,646 items) | `5,017 ms` | `9,633 ms` | **1.92× faster** |
+| Concurrent 12-type burst (11,288 items) | `1,686 ms` | `2,363 ms` | **1.40× faster** |
+| Parallel dual-side retrieve (161 files × 2) | `9,172 ms` | `10,390 ms` | **1.13× faster** |
+| Multi-type MDAPI ZIP convert (21 components, 161 files) | `91.2 ms` | `125.7 ms` | **1.38× faster** |
 
 ## Prerequisites
 

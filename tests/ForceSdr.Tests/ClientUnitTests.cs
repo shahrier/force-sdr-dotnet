@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Xml.Linq;
 using ForceSdr.Client;
@@ -969,6 +970,120 @@ public sealed class ClientUnitTests
                 Directory.Delete(tmp, recursive: true);
             }
         }
+    }
+
+    [Fact]
+    public async Task DefaultHttpClient_NegotiatesGzipAndDecompressesSoapResponse()
+    {
+        string? observedAcceptEncoding = null;
+        string soapXml =
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns="http://soap.sforce.com/2006/04/metadata">
+              <soapenv:Body>
+                <listMetadataResponse>
+                  <result>
+                    <createdById>005A</createdById>
+                    <createdByName>Alice</createdByName>
+                    <createdDate>2026-01-01T00:00:00.000Z</createdDate>
+                    <fileName>classes/Compressed.cls</fileName>
+                    <fullName>Compressed</fullName>
+                    <id>01pC</id>
+                    <lastModifiedById>005B</lastModifiedById>
+                    <lastModifiedByName>Bob</lastModifiedByName>
+                    <lastModifiedDate>2026-02-01T00:00:00.000Z</lastModifiedDate>
+                    <type>ApexClass</type>
+                  </result>
+                </listMetadataResponse>
+              </soapenv:Body>
+            </soapenv:Envelope>
+            """;
+
+        byte[] gzipBytes;
+        using (var compressed = new MemoryStream())
+        {
+            using (var gzip = new GZipStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
+            {
+                gzip.Write(Encoding.UTF8.GetBytes(soapXml));
+            }
+
+            gzipBytes = compressed.ToArray();
+        }
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        Task serverTask = Task.Run(async () =>
+        {
+            using TcpClient tcp = await listener.AcceptTcpClientAsync();
+            await using NetworkStream stream = tcp.GetStream();
+            var buf = new byte[8192];
+            using var ms = new MemoryStream();
+            int headerEnd = -1;
+            int contentLength = 0;
+
+            while (headerEnd < 0)
+            {
+                int read = await stream.ReadAsync(buf);
+                if (read == 0)
+                {
+                    return;
+                }
+
+                ms.Write(buf, 0, read);
+                byte[] soFar = ms.ToArray();
+                string text = Encoding.ASCII.GetString(soFar);
+                headerEnd = text.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+                if (headerEnd >= 0)
+                {
+                    foreach (string line in text[..headerEnd].Split("\r\n", StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        if (line.StartsWith("Accept-Encoding:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            observedAcceptEncoding = line["Accept-Encoding:".Length..].Trim();
+                        }
+                        else if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _ = int.TryParse(line["Content-Length:".Length..].Trim(), out contentLength);
+                        }
+                    }
+                }
+            }
+
+            int bodyStart = headerEnd + 4;
+            while ((int)ms.Length - bodyStart < contentLength)
+            {
+                int read = await stream.ReadAsync(buf);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                ms.Write(buf, 0, read);
+            }
+
+            string responseHeader =
+                "HTTP/1.1 200 OK\r\n" +
+                "Content-Type: text/xml; charset=utf-8\r\n" +
+                "Content-Encoding: gzip\r\n" +
+                $"Content-Length: {gzipBytes.Length}\r\n" +
+                "Connection: close\r\n\r\n";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(responseHeader));
+            await stream.WriteAsync(gzipBytes);
+            await stream.FlushAsync();
+        });
+
+        using var client = new MetadataApiClient(
+            new StaticMetadataConnection(new Uri($"http://127.0.0.1:{port}"), "TOKEN"));
+        IReadOnlyList<FileProperties> items = await client.ListMetadataAsync([new ListMetadataQuery("ApexClass")]);
+        await serverTask;
+
+        Assert.NotNull(observedAcceptEncoding);
+        Assert.Contains("gzip", observedAcceptEncoding, StringComparison.OrdinalIgnoreCase);
+        FileProperties item = Assert.Single(items);
+        Assert.Equal("Compressed", item.FullName);
+        Assert.Equal("Bob", item.LastModifiedByName);
     }
 
     private sealed class RawHttpMessageHandler(Func<HttpRequestMessage, int, CancellationToken, Task<HttpResponseMessage>> responder)

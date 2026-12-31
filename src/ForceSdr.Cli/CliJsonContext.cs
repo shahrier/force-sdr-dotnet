@@ -5,7 +5,8 @@ namespace ForceSdr.Cli;
 
 internal sealed record CliErrorDto(
     [property: JsonPropertyName("error")] string Error,
-    [property: JsonPropertyName("type")] string Type);
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("errorCode")] string? ErrorCode = null);
 
 internal sealed record CliVersionDto(
     [property: JsonPropertyName("name")] string Name,
@@ -44,6 +45,7 @@ internal sealed record CliStandardValueSetsDto(
 internal sealed record CliComponentDto(
     [property: JsonPropertyName("typeId")] string TypeId,
     [property: JsonPropertyName("typeName")] string TypeName,
+    [property: JsonPropertyName("directoryName")] string DirectoryName,
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("fullName")] string FullName,
     [property: JsonPropertyName("isAddressable")] bool IsAddressable,
@@ -90,7 +92,32 @@ internal sealed record CliFilePropertiesDto(
     [property: JsonPropertyName("createdDate")] string CreatedDate,
     [property: JsonPropertyName("lastModifiedDate")] string LastModifiedDate,
     [property: JsonPropertyName("manageableState")] string? ManageableState,
-    [property: JsonPropertyName("namespacePrefix")] string? NamespacePrefix);
+    [property: JsonPropertyName("namespacePrefix")] string? NamespacePrefix,
+    [property: JsonPropertyName("createdById")] string CreatedById,
+    [property: JsonPropertyName("createdByName")] string CreatedByName,
+    [property: JsonPropertyName("lastModifiedById")] string LastModifiedById,
+    [property: JsonPropertyName("lastModifiedByName")] string LastModifiedByName);
+
+internal sealed record CliRetrieveMessageDto(
+    [property: JsonPropertyName("fileName")] string FileName,
+    [property: JsonPropertyName("problem")] string Problem);
+
+internal sealed record CliDeployFailureDto(
+    [property: JsonPropertyName("componentType")] string? ComponentType,
+    [property: JsonPropertyName("fullName")] string FullName,
+    [property: JsonPropertyName("fileName")] string FileName,
+    [property: JsonPropertyName("problem")] string? Problem,
+    [property: JsonPropertyName("problemType")] string? ProblemType,
+    [property: JsonPropertyName("lineNumber")] int? LineNumber,
+    [property: JsonPropertyName("columnNumber")] int? ColumnNumber);
+
+internal sealed record CliTestFailureDto(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("methodName")] string? MethodName,
+    [property: JsonPropertyName("message")] string Message,
+    [property: JsonPropertyName("stackTrace")] string? StackTrace,
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("time")] double Time);
 
 internal sealed record CliClientListResultDto(
     [property: JsonPropertyName("apiVersion")] string ApiVersion,
@@ -129,7 +156,9 @@ internal sealed record CliClientDeployResultDto(
     [property: JsonPropertyName("numberTestErrors")] int NumberTestErrors,
     [property: JsonPropertyName("errorMessage")] string? ErrorMessage,
     [property: JsonPropertyName("fileResponses")] IReadOnlyList<CliFileResponseDto> FileResponses,
-    [property: JsonPropertyName("diagnostics")] IReadOnlyList<CliDiagnosticDto> Diagnostics);
+    [property: JsonPropertyName("diagnostics")] IReadOnlyList<CliDiagnosticDto> Diagnostics,
+    [property: JsonPropertyName("componentFailures")] IReadOnlyList<CliDeployFailureDto> ComponentFailures,
+    [property: JsonPropertyName("testFailures")] IReadOnlyList<CliTestFailureDto> TestFailures);
 
 internal sealed record CliClientRetrieveResultDto(
     [property: JsonPropertyName("id")] string Id,
@@ -139,7 +168,15 @@ internal sealed record CliClientRetrieveResultDto(
     [property: JsonPropertyName("outputDirectory")] string? OutputDirectory,
     [property: JsonPropertyName("zipSize")] int ZipSize,
     [property: JsonPropertyName("writtenFiles")] IReadOnlyList<string> WrittenFiles,
-    [property: JsonPropertyName("fileResponses")] IReadOnlyList<CliFileResponseDto> FileResponses);
+    [property: JsonPropertyName("fileResponses")] IReadOnlyList<CliFileResponseDto> FileResponses,
+    [property: JsonPropertyName("errorMessage")] string? ErrorMessage,
+    [property: JsonPropertyName("errorStatusCode")] string? ErrorStatusCode,
+    [property: JsonPropertyName("messages")] IReadOnlyList<CliRetrieveMessageDto> Messages,
+    [property: JsonPropertyName("fileProperties")] IReadOnlyList<CliFilePropertiesDto> FileProperties);
+
+internal sealed record CliClientCancelDeployResultDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("done")] bool Done);
 
 internal sealed record CliShutdownResultDto(
     [property: JsonPropertyName("bye")] bool Bye);
@@ -221,7 +258,24 @@ internal sealed record CliClientDeployParams(
     [property: JsonPropertyName("rollbackOnError")] bool? RollbackOnError,
     [property: JsonPropertyName("useForceIgnore")] bool? UseForceIgnore,
     [property: JsonPropertyName("include")] IReadOnlyList<CliIncludeMemberDto>? Include,
-    [property: JsonPropertyName("presets")] IReadOnlyList<string>? Presets);
+    [property: JsonPropertyName("presets")] IReadOnlyList<string>? Presets,
+    [property: JsonPropertyName("pollIntervalMs")] int? PollIntervalMs,
+    [property: JsonPropertyName("timeoutSeconds")] int? TimeoutSeconds);
+
+internal sealed record CliClientQuickDeployParams(
+    [property: JsonPropertyName("validationId")] string ValidationId,
+    [property: JsonPropertyName("useRest")] bool? UseRest,
+    [property: JsonPropertyName("instanceUrl")] string? InstanceUrl,
+    [property: JsonPropertyName("accessToken")] string? AccessToken,
+    [property: JsonPropertyName("apiVersion")] string? ApiVersion,
+    [property: JsonPropertyName("pollIntervalMs")] int? PollIntervalMs,
+    [property: JsonPropertyName("timeoutSeconds")] int? TimeoutSeconds);
+
+internal sealed record CliClientCancelDeployParams(
+    [property: JsonPropertyName("deployId")] string DeployId,
+    [property: JsonPropertyName("instanceUrl")] string? InstanceUrl,
+    [property: JsonPropertyName("accessToken")] string? AccessToken,
+    [property: JsonPropertyName("apiVersion")] string? ApiVersion);
 
 internal sealed record CliClientRetrieveParams(
     [property: JsonPropertyName("outputDir")] string OutputDir,
@@ -232,7 +286,9 @@ internal sealed record CliClientRetrieveParams(
     [property: JsonPropertyName("instanceUrl")] string? InstanceUrl,
     [property: JsonPropertyName("accessToken")] string? AccessToken,
     [property: JsonPropertyName("apiVersion")] string? ApiVersion,
-    [property: JsonPropertyName("presets")] IReadOnlyList<string>? Presets);
+    [property: JsonPropertyName("presets")] IReadOnlyList<string>? Presets,
+    [property: JsonPropertyName("pollIntervalMs")] int? PollIntervalMs,
+    [property: JsonPropertyName("timeoutSeconds")] int? TimeoutSeconds);
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(CliErrorDto))]
@@ -245,7 +301,11 @@ internal sealed record CliClientRetrieveParams(
 [JsonSerializable(typeof(CliConvertResultDto))]
 [JsonSerializable(typeof(CliClientListResultDto))]
 [JsonSerializable(typeof(CliClientDeployResultDto))]
+[JsonSerializable(typeof(CliClientCancelDeployResultDto))]
 [JsonSerializable(typeof(CliClientRetrieveResultDto))]
+[JsonSerializable(typeof(CliRetrieveMessageDto))]
+[JsonSerializable(typeof(CliDeployFailureDto))]
+[JsonSerializable(typeof(CliTestFailureDto))]
 [JsonSerializable(typeof(CliShutdownResultDto))]
 internal sealed partial class CliJsonContext : JsonSerializerContext
 {
@@ -262,7 +322,11 @@ internal sealed partial class CliJsonContext : JsonSerializerContext
 [JsonSerializable(typeof(CliConvertResultDto))]
 [JsonSerializable(typeof(CliClientListResultDto))]
 [JsonSerializable(typeof(CliClientDeployResultDto))]
+[JsonSerializable(typeof(CliClientCancelDeployResultDto))]
 [JsonSerializable(typeof(CliClientRetrieveResultDto))]
+[JsonSerializable(typeof(CliRetrieveMessageDto))]
+[JsonSerializable(typeof(CliDeployFailureDto))]
+[JsonSerializable(typeof(CliTestFailureDto))]
 [JsonSerializable(typeof(CliShutdownResultDto))]
 [JsonSerializable(typeof(CliRpcRequestDto))]
 [JsonSerializable(typeof(CliRpcResponseDto))]
@@ -274,6 +338,8 @@ internal sealed partial class CliJsonContext : JsonSerializerContext
 [JsonSerializable(typeof(CliConvertParams))]
 [JsonSerializable(typeof(CliClientListParams))]
 [JsonSerializable(typeof(CliClientDeployParams))]
+[JsonSerializable(typeof(CliClientQuickDeployParams))]
+[JsonSerializable(typeof(CliClientCancelDeployParams))]
 [JsonSerializable(typeof(CliClientRetrieveParams))]
 internal sealed partial class CliNdjsonContext : JsonSerializerContext
 {

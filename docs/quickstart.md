@@ -10,10 +10,10 @@ Practical recipes for using `ForceSdr` inside a `.NET 10` (`net10.0`) applicatio
 
 `ForceSdr` has **zero third-party runtime dependencies** and targets `net10.0`.
 
-**From [NuGet.org](https://www.nuget.org/packages/ForceSdr) (currently in preview):**
+**From [NuGet.org](https://www.nuget.org/packages/ForceSdr):**
 
 ```sh
-dotnet add package ForceSdr --prerelease
+dotnet add package ForceSdr
 ```
 
 **From a local `.nupkg` (or GitHub Release download):**

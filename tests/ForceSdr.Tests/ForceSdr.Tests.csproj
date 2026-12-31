@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ForceSdr\ForceSdr.csproj" />
+    <ProjectReference Include="..\..\src\ForceSdr.Cli\ForceSdr.Cli.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

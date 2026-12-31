@@ -63,8 +63,8 @@
 ## Companion Binary — `ForceSdr.Cli` (`src/ForceSdr.Cli`)
 
 - Thin shell over `ForceSdr` compiled with `<PublishAot>true</PublishAot>` into a standalone `force-sdr` executable (`osx-arm64`, `osx-x64`, `win-x64`, `linux-x64`) with zero `.NET` runtime requirement and minimal supply-chain blast radius.
-- **One-shot CLI mode (`--json` output):** `registry`, `resolve`, `manifest`, `convert`, and `client` (`list`, `deploy`, `retrieve`) implemented, with repeatable `--preset <name>` support.
-- **Persistent stdio mode (`force-sdr stdio`):** implemented newline-delimited JSON-RPC over stdin/stdout (`version`, `registry.*`, `resolve`, `manifest.*`, `convert`, `client.list`, `client.deploy`, `client.retrieve`, `shutdown`) with optional `presets` array so Node/Electron apps, editors, and CI tools can reuse one long-lived sidecar process without port conflicts, firewall prompts, or bundling Node's SDR dependency tree.
+- **One-shot CLI mode (`--json` output):** `registry`, `resolve`, `manifest`, `convert`, and `client` (`list`, `deploy`, `quick-deploy`, `cancel-deploy`, `retrieve`) implemented, with repeatable `--preset <name>` support.
+- **Persistent stdio mode (`force-sdr stdio`):** implemented concurrent, `id`-multiplexed newline-delimited JSON-RPC over stdin/stdout (`version`, `registry.*`, `resolve`, `manifest.*`, `convert`, `client.list`, `client.deploy`, `client.quickDeploy`, `client.cancelDeploy`, `client.retrieve`, `shutdown`) with optional `presets` array and a shared keep-alive, gzip-enabled `HttpClient` so Node/Electron apps, editors, and CI tools can reuse one long-lived sidecar process without port conflicts, firewall prompts, or bundling Node's SDR dependency tree.
 - Continuous Native-AOT publish verification at every milestone catches trim/AOT issues early.
 
 ## SDR Parity Test Harness (`parity/`)

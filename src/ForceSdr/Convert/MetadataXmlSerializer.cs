@@ -51,11 +51,109 @@ internal static class MetadataXmlSerializer
 
         using (XmlWriter writer = XmlWriter.Create(sb, settings))
         {
-            normalized.Save(writer);
+            WriteElement(writer, normalized);
         }
 
         sb.Append('\n');
         return sb.ToString();
+    }
+
+    private static void WriteElement(XmlWriter writer, XElement element)
+    {
+        writer.WriteStartElement(null, element.Name.LocalName, MetadataNs.NamespaceName);
+
+        foreach (XAttribute attr in element.Attributes())
+        {
+            if (attr.IsNamespaceDeclaration)
+            {
+                if (attr.Name.Namespace == XNamespace.Xmlns)
+                {
+                    writer.WriteAttributeString("xmlns", attr.Name.LocalName, null, attr.Value);
+                }
+
+                continue;
+            }
+
+            if (attr.Name.Namespace == XNamespace.None)
+            {
+                writer.WriteAttributeString(attr.Name.LocalName, attr.Value);
+            }
+            else
+            {
+                string? prefix = element.GetPrefixOfNamespace(attr.Name.Namespace)
+                    ?? writer.LookupPrefix(attr.Name.NamespaceName);
+                writer.WriteAttributeString(prefix, attr.Name.LocalName, attr.Name.NamespaceName, attr.Value);
+            }
+        }
+
+        bool hasChildElements = element.HasElements;
+        foreach (XNode node in element.Nodes())
+        {
+            switch (node)
+            {
+                case XElement child:
+                    WriteElement(writer, child);
+                    break;
+
+                case XCData cdata:
+                    writer.WriteCData(cdata.Value);
+                    break;
+
+                case XText text:
+                    if (hasChildElements && string.IsNullOrWhiteSpace(text.Value))
+                    {
+                        break;
+                    }
+
+                    writer.WriteRaw(EscapeXmlText(text.Value));
+                    break;
+
+                case XComment comment:
+                    writer.WriteComment(comment.Value);
+                    break;
+            }
+        }
+
+        writer.WriteFullEndElement();
+    }
+
+    private static string EscapeXmlText(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return value;
+        }
+
+        StringBuilder? sb = null;
+        for (int i = 0; i < value.Length; i++)
+        {
+            char ch = value[i];
+            string? replacement = ch switch
+            {
+                '&' => "&amp;",
+                '<' => "&lt;",
+                '>' => "&gt;",
+                '\'' => "&apos;",
+                '"' => "&quot;",
+                '\r' => "\n",
+                _ => null
+            };
+
+            if (replacement is null)
+            {
+                sb?.Append(ch);
+                continue;
+            }
+
+            sb ??= new StringBuilder(value.Length + 8).Append(value, 0, i);
+            sb.Append(replacement);
+            if (ch == '\r' && i + 1 < value.Length && value[i + 1] == '\n')
+            {
+                i++;
+            }
+        }
+
+        return sb is null ? value : sb.ToString();
     }
 
     public static XElement CreateMetadataRoot(string rootLocalName, IEnumerable<XElement> children)
