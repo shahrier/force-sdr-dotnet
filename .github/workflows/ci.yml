@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+            exe: force-sdr
+          - os: macos-latest
+            rid: osx-arm64
+            exe: force-sdr
+          - os: windows-latest
+            rid: win-x64
+            exe: force-sdr.exe
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install Native AOT prerequisites (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+
+      - name: Build solution
+        run: dotnet build ForceSdr.sln -c Release
+
+      - name: Run tests
+        run: dotnet test ForceSdr.sln -c Release --no-build --verbosity normal
+
+      - name: Pack NuGet package
+        run: dotnet pack src/ForceSdr/ForceSdr.csproj -c Release --no-build -o ./artifacts/nupkg
+
+      - name: Publish Native-AOT CLI
+        run: dotnet publish src/ForceSdr.Cli/ForceSdr.Cli.csproj -c Release -r ${{ matrix.rid }} -o ./artifacts/cli
+
+      - name: Smoke-test Native-AOT CLI (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          ./artifacts/cli/${{ matrix.exe }} --version
+          ./artifacts/cli/${{ matrix.exe }} registry lookup ApexClass
+
+      - name: Smoke-test Native-AOT CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\artifacts\cli\${{ matrix.exe }} --version
+          .\artifacts\cli\${{ matrix.exe }} registry lookup ApexClass

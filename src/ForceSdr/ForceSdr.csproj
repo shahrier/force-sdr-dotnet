@@ -4,7 +4,17 @@
     <AssemblyName>ForceSdr</AssemblyName>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <PackageId>ForceSdr</PackageId>
+    <Description>Native-AOT-friendly C#/.NET 10 port of Salesforce source-deploy-retrieve (API 68.0 baseline) with zero third-party runtime dependencies.</Description>
+    <PackageTags>salesforce;metadata;sfdx;sdr;deploy;retrieve;aot;dotnet</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Registry/Data/metadataRegistry.json"

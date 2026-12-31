@@ -27,14 +27,14 @@
   5. `DecomposedSourceAdapter` — parent + child folders (`CustomObject`, `Workflow`, `SharingRules`, etc.).
   6. `NonDecomposedSourceAdapter` — single XML containing multiple logical components (`CustomLabels` -> `CustomLabel`).
   7. `UiBundleSourceAdapter` — `.uibundle-meta.xml` + `ui-bundle.json` (`outputDir`) + nested text/binary assets (`UIBundle`).
-- Optional later adapters: `DecomposedPermissionSet`, `DigitalExperience`.
+- Optional later adapters: `DigitalExperience` (deferred; `DecomposedPermissionSet` is supported via GA preset).
 
 ## Layer 3 — `Collections` (`src/ForceSdr/Collections`) — Implemented
 
 - `ComponentSet` implementing set operations, source-path and manifest filtering (including `CustomLabels` → `CustomLabel` filtering), URL-encoded/decoded key matching (`DecodeableMap`), wildcard & parent membership checks, split-package multi-source retention, destructive changes (`Pre` / `Post`), and `GetComponentFilenames`.
 - `PackageManifest` (`package.xml` / `destructiveChanges*.xml`) reader/writer (`ManifestResolver` + `PackageManifest.ToXml`) using DTD-prohibited `XmlReader`/`XmlWriter` + `XDocument`.
 - `apiVersion` and `sourceApiVersion` support with `DefaultApiVersion = "68.0"` (caller-configurable via `ApiVersion` / `SourceApiVersion`, `package.xml`, or `sfdx-project.json`; no legacy `58.0` fallback).
-- Version-gated rules matching upstream SDR `13.18.0`: `ComputeApp` bumps manifest `<version>` to at least `68.0` (with `RunRelevantTests >= 66.0` and JWT-based SOAP `>= 68.0` queued for Layer 5).
+- Version-gated rules matching upstream SDR `13.18.0`: `ComputeApp` bumps manifest `<version>` to at least `68.0` (with `RunRelevantTests >= 66.0` and JWT-based SOAP `>= 68.0` enforced in Layer 5).
 
 ## Layer 4 — `Convert` (`src/ForceSdr/Convert`) — Implemented
 
