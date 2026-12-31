@@ -4,39 +4,11 @@
 [![NuGet](https://img.shields.io/nuget/v/ForceSdr?label=NuGet)](https://www.nuget.org/packages/ForceSdr)
 [![License](https://img.shields.io/github/license/shahrier/force-sdr-dotnet)](https://github.com/shahrier/force-sdr-dotnet/blob/main/LICENSE)
 
-A Native-AOT-friendly C#/.NET 10 port of Salesforce's [`@salesforce/source-deploy-retrieve`](https://github.com/forcedotcom/source-deploy-retrieve) (upstream baseline: `13.18.0`, Apache-2.0 registry data embedded).
+A Native-AOT-friendly C#/.NET 10 port of Salesforce's [`@salesforce/source-deploy-retrieve`](https://github.com/forcedotcom/source-deploy-retrieve) (baseline: `13.18.0`, API `68.0` default, Apache-2.0). Ships with **zero third-party runtime dependencies**, `System.Text.Json` source generation (`<IsAotCompatible>true</IsAotCompatible>`), DTD-prohibited XML parsing, zip-slip protection, token redaction, and snapshot parity tests in [`parity/`](https://github.com/shahrier/force-sdr-dotnet/blob/main/parity/README.md).
 
-- **Target framework:** `.NET 10 LTS` (`net10.0`)
-- **Salesforce API baseline:** `68.0` (Winter '27, caller-configurable; no legacy `58.0` fallback)
-- **Runtime dependencies:** **Zero** third-party packages in `src/ForceSdr` and `src/ForceSdr.Cli`
-- **License:** [Apache-2.0](https://github.com/shahrier/force-sdr-dotnet/blob/main/LICENSE)
+## C# Library Quick Start
 
-## Why ForceSdr?
-
-- **Pure `.NET 10` BCL library** — embed directly in .NET tools, CI pipelines, and services without Node.js or npm's dependency tree.
-- **Standalone Native-AOT sidecar (`force-sdr`)** — single executable supporting one-shot `--json` commands and persistent newline-delimited JSON-RPC (`force-sdr stdio`) so Node, Electron, Python, Go, and CI tools can reuse one fast local process with no `.NET` runtime required.
-- **AOT & trim safe** — `<IsAotCompatible>true</IsAotCompatible>`, `<EnableTrimAnalyzer>true</EnableTrimAnalyzer>`, and `System.Text.Json` source generation throughout (no reflection).
-- **Safe by default** — DTD-prohibited XML parsing, path-traversal / zip-slip containment checks, token redaction in error messages, and `--access-token-env` / `--access-token-stdin` auth (never argv).
-- **Parity tested** — automated test suite verified against snapshots generated from official Node `@salesforce/source-deploy-retrieve@13.18.0` in [`parity/`](https://github.com/shahrier/force-sdr-dotnet/blob/main/parity/README.md).
-
-## What's Implemented (`v0.1.0`)
-
-1. **Registry (`ForceSdr.Registry`)** — embedded `metadataRegistry.json` and `stdValueSetRegistry.json`, `RegistryAccess`, `StandardValueSetRegistry`, and GA `sourceBehaviorOptions` decomposition presets (`decomposeCustomLabels` / `decomposeCustomLabelsBeta2` and `decomposePermissionSet` / `decomposePermissionSetBeta2`).
-2. **Resolve (`ForceSdr.Resolve`)** — `MetadataResolver`, `SourceComponent`, `ForceIgnore` (`.forceignore`), `ITreeContainer` (`FileSystem`, `Virtual`, `Zip`), and 7 core adapters (including `StaticResource`, decomposed `CustomObject`, Platform Event `__e`, URL-escaped `Layout` filenames, and `UIBundle`).
-3. **Collections (`ForceSdr.Collections`)** — `ComponentSet`, `PackageManifest` (`package.xml` / `destructiveChanges*.xml`), `ManifestResolver`, URL-encoded/decoded key matching, wildcard filtering, and API `68.0` version-gated rules.
-4. **Convert (`ForceSdr.Convert`)** — bidirectional Source ↔ Metadata API conversion to directory, `ZipArchive`/in-memory buffer, or in-place `ConvertOutputType.Merge`, with 8 transformers (`Default`, `Decomposed`, `NonDecomposed`, `StaticResource`, `UiBundle`, `Profile` multi-fragment merge, `DecomposedLabels`, `DecomposedPermissionSet`).
-5. **Client (`ForceSdr.Client`)** — minimal Metadata API SOAP 1.1 + multipart REST deploy client over `HttpClient` (`ListMetadataAsync`, `DeployAsync` SOAP/REST, `CancelDeployAsync`, `DeployRecentValidationAsync`, `RetrieveAsync`, `RetrieveToDirectoryAsync` with `merge: true`, `FileResponseBuilder`, transient retry backoff, `RunRelevantTests >= 66.0`, and JWT SOAP `>= 68.0` guards).
-6. **Companion Binary (`ForceSdr.Cli`)** — Native-AOT `force-sdr` CLI (`registry`, `resolve`, `manifest`, `convert`, `client`, and `stdio` JSON-RPC).
-
-### Deferred / Out of Scope for `v0.1.0`
-
-- **Specialty adapters & transformers:** `DigitalExperience`, `Enrichment`, `ComputeApp` *(the API `68.0` manifest version floor is implemented)*, `D360`, and `PartialDecomposed`.
-- **Legacy/beta-only registry presets:** `decomposeCustomLabelsBeta`, `decomposePermissionSetBeta`, `decomposeExternalServiceRegistrationBeta`, `decomposeSharingRulesBeta`, and `decomposeWorkflowBeta` *(GA presets `decomposeCustomLabels` / `Beta2` and `decomposePermissionSet` / `Beta2` are implemented)*.
-- **Intentional design boundaries:** decoupled from OAuth/org-alias storage (`IMetadataConnection` instead of `@salesforce/core`), no `SourceTracking`, and no `ComponentSet.FromConnection` builder sugar yet (callers compose `ListMetadataAsync` + `ComponentSet` directly).
-
-## Quick Start
-
-Install from [NuGet.org](https://www.nuget.org/packages/ForceSdr) or reference [ForceSdr.csproj](https://github.com/shahrier/force-sdr-dotnet/blob/main/src/ForceSdr/ForceSdr.csproj) directly:
+Install from [NuGet.org](https://www.nuget.org/packages/ForceSdr) (`net10.0`):
 
 ```sh
 dotnet add package ForceSdr
@@ -55,20 +27,19 @@ ComponentSet components = ComponentSet.FromSource(new FromSourceOptions
 string packageXml = components.GetPackageXml(); // API 68.0 baseline
 ```
 
-For full C# app recipes (presets, `.forceignore`, manifests, Source ↔ MDAPI conversion, in-place merge, `MetadataApiClient` SOAP/REST deploys, refreshable tokens, `IHttpClientFactory`, progress, and diagnostics), see **[docs/quickstart.md](https://github.com/shahrier/force-sdr-dotnet/blob/main/docs/quickstart.md)**.
+See **[docs/quickstart.md](https://github.com/shahrier/force-sdr-dotnet/blob/main/docs/quickstart.md)** for full recipes (presets, `.forceignore`, manifests, Source ↔ MDAPI conversion, in-place merge, SOAP/REST `MetadataApiClient`, refreshable tokens, progress, and diagnostics).
 
-## `force-sdr` CLI & `stdio` Sidecar
+## Standalone `force-sdr` Binary (No `.NET` Runtime Required)
 
-One-shot commands emit JSON on stdout (errors as JSON on stderr):
+Download a prebuilt Native-AOT executable (`osx-arm64`, `linux-x64`, `win-x64`) from [GitHub Releases](https://github.com/shahrier/force-sdr-dotnet/releases) for Node, Electron, Python, Go, or CI tools:
 
 ```sh
 force-sdr --version
-force-sdr registry lookup ApexClass
 force-sdr resolve force-app --expand-children --relative-to .
 force-sdr manifest generate force-app --api-version 68.0 --preset decomposeCustomLabels
 force-sdr convert force-app --format metadata --output-zip deploy.zip
 
-# Metadata API client (pass tokens via env var or stdin — never argv)
+# Metadata API client (tokens via env var or stdin — never argv)
 export SF_INSTANCE_URL="https://example.my.salesforce.com"
 export SF_ACCESS_TOKEN="<token>"
 force-sdr client list --type ApexClass --type ReportFolder
@@ -78,7 +49,7 @@ force-sdr client cancel-deploy --deploy-id 0Af...
 force-sdr client retrieve --output-dir force-app --include ApexClass:AccountService --merge
 ```
 
-Persistent `stdio` mode multiplexes concurrent requests by `id` over a single shared keep-alive HTTP client with automatic gzip decompression. Write newline-delimited JSON-RPC requests on stdin and read one JSON response line per `id` on stdout:
+Persistent `force-sdr stdio` mode multiplexes concurrent requests by `id` over a single keep-alive HTTP client with automatic gzip decompression:
 
 ```json
 {"id":"1","method":"version"}
@@ -86,7 +57,7 @@ Persistent `stdio` mode multiplexes concurrent requests by `id` over a single sh
 {"id":"3","method":"shutdown"}
 ```
 
-Supported RPC methods: `version`, `registry.lookup`, `registry.suffix`, `registry.standardValueSets`, `resolve`, `manifest.generate`, `manifest.parse`, `convert`, `client.list`, `client.deploy`, `client.quickDeploy`, `client.cancelDeploy`, `client.retrieve`, and `shutdown`.
+RPC methods: `version`, `registry.lookup`, `registry.suffix`, `registry.standardValueSets`, `resolve`, `manifest.generate`, `manifest.parse`, `convert`, `client.list`, `client.deploy`, `client.quickDeploy`, `client.cancelDeploy`, `client.retrieve`, and `shutdown`.
 
 ## Benchmarks
 
@@ -100,18 +71,24 @@ Measured against Node `@salesforce/source-deploy-retrieve@13.18.0` / `jsforce` o
 | Parallel dual-side retrieve (161 files × 2) | `9,172 ms` | `10,390 ms` | **1.13× faster** |
 | Multi-type MDAPI ZIP convert (21 components, 161 files) | `91.2 ms` | `125.7 ms` | **1.38× faster** |
 
-## Prerequisites
+## Capabilities & Scope (`v0.1.0`)
 
-Install the **.NET 10 SDK** from https://dotnet.microsoft.com/download/dotnet/10.0 (on macOS, Microsoft's official `.pkg` or cask produces portable Native-AOT binaries):
+- **Registry (`ForceSdr.Registry`):** embedded `metadataRegistry.json` / `stdValueSetRegistry.json`, `RegistryAccess`, and GA `sourceBehaviorOptions` presets (`decomposeCustomLabels` / `Beta2`, `decomposePermissionSet` / `Beta2`).
+- **Resolve (`ForceSdr.Resolve`):** `MetadataResolver`, `SourceComponent`, `.forceignore`, `FileSystem`/`Virtual`/`Zip` trees, and 7 core adapters (`StaticResource`, decomposed `CustomObject`, `__e` Platform Events, URL-escaped `Layout`, `UIBundle`).
+- **Collections (`ForceSdr.Collections`):** `ComponentSet`, `PackageManifest` (`package.xml` / `destructiveChanges*.xml`), `ManifestResolver`, wildcards, and API `68.0` rules.
+- **Convert (`ForceSdr.Convert`):** bidirectional Source ↔ MDAPI conversion (directory, ZIP, in-memory buffer, in-place `Merge`) with 8 transformers (including multi-fragment `Profile` and GA presets).
+- **Client (`ForceSdr.Client`):** SOAP 1.1 + multipart REST Metadata API client (`ListMetadataAsync`, `DeployAsync`, `CancelDeployAsync`, `DeployRecentValidationAsync`, `RetrieveToDirectoryAsync`, `FileResponseBuilder`, retries, `RunRelevantTests >= 66.0`, JWT SOAP `>= 68.0`).
+- **Companion Binary (`ForceSdr.Cli`):** one-shot CLI and concurrent multiplexed `stdio` JSON-RPC sidecar.
 
-```sh
-brew install --cask dotnet-sdk@10
-dotnet --list-sdks
-```
+### Deferred / Out of Scope for `v0.1.0`
 
-On Linux, Native-AOT publishing also requires `clang` and `zlib1g-dev`.
+- **Specialty adapters & transformers:** `DigitalExperience`, `Enrichment`, `ComputeApp` *(the API `68.0` manifest version floor is implemented)*, `D360`, and `PartialDecomposed`.
+- **Legacy/beta-only registry presets:** `decomposeCustomLabelsBeta`, `decomposePermissionSetBeta`, `decomposeExternalServiceRegistrationBeta`, `decomposeSharingRulesBeta`, and `decomposeWorkflowBeta`.
+- **Intentional design boundaries:** decoupled from OAuth/org-alias storage (`IMetadataConnection` instead of `@salesforce/core`), no `SourceTracking`, and no `ComponentSet.FromConnection` builder sugar yet (callers compose `ListMetadataAsync` + `ComponentSet` directly).
 
-## Build, Test, Pack & Native-AOT Publish
+## Developing & Building from Source
+
+Building or contributing requires the **.NET 10 SDK** ([download](https://dotnet.microsoft.com/download/dotnet/10.0), or `brew install --cask dotnet-sdk@10` on macOS). On Linux, Native-AOT publishing also requires `clang` and `zlib1g-dev`.
 
 ```sh
 dotnet build ForceSdr.sln -c Release
@@ -120,28 +97,6 @@ dotnet pack src/ForceSdr/ForceSdr.csproj -c Release --no-build -o ./artifacts/nu
 dotnet publish src/ForceSdr.Cli/ForceSdr.Cli.csproj -c Release -r osx-arm64 -o ./artifacts/cli
 ```
 
-Supported Native-AOT runtime identifiers: `osx-arm64`, `osx-x64`, `linux-x64`, `win-x64`.
+Layout: `src/ForceSdr/` (5-layer core library), `src/ForceSdr.Cli/` (Native-AOT CLI/`stdio`), `tests/ForceSdr.Tests/` (xUnit + parity suite), `parity/` (Node SDR snapshots), `docs/` (guides), `.github/workflows/` (CI & release).
 
-## Project Layout
-
-```text
-force-sdr-dotnet/
-├── .github/workflows/          # Cross-platform CI & tagged release workflows
-├── Directory.Build.props       # Shared TFM, nullable, warnings-as-errors, v0.1.0 metadata
-├── ForceSdr.sln                # Solution file
-├── ARCHITECTURE.md             # 5-layer design, API baseline, & milestones
-├── LICENSE                     # Apache-2.0 license
-├── docs/
-│   └── quickstart.md           # Recipe-based C# developer guide
-├── src/ForceSdr/               # Core library (zero third-party runtime dependencies)
-│   ├── Registry/               # Layer 1: embedded registries, presets, RegistryJsonContext
-│   ├── Resolve/                # Layer 2: SourceComponent, ForceIgnore, MetadataResolver, 7 adapters
-│   ├── Collections/            # Layer 3: ComponentSet, PackageManifest, ManifestResolver
-│   ├── Convert/                # Layer 4: MetadataConverter, 8 transformers, ZIP/dir/merge output
-│   └── Client/                 # Layer 5: SOAP + REST Metadata API client, FileResponseBuilder
-├── src/ForceSdr.Cli/           # Standalone Native-AOT CLI & stdio JSON-RPC sidecar
-├── tests/ForceSdr.Tests/       # xUnit unit & parity test suite
-└── parity/                     # Node SDR parity harness & snapshots
-```
-
-See [ARCHITECTURE.md](https://github.com/shahrier/force-sdr-dotnet/blob/main/ARCHITECTURE.md) for the full design and [parity/README.md](https://github.com/shahrier/force-sdr-dotnet/blob/main/parity/README.md) for regenerating upstream SDR snapshots.
+See [ARCHITECTURE.md](https://github.com/shahrier/force-sdr-dotnet/blob/main/ARCHITECTURE.md) for design details and [parity/README.md](https://github.com/shahrier/force-sdr-dotnet/blob/main/parity/README.md) for regenerating upstream snapshots.
