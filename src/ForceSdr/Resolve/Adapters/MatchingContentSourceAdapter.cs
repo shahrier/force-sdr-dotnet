@@ -24,7 +24,7 @@ public sealed class MatchingContentSourceAdapter(
         }
 
         string? sourcePath = null;
-        if (string.Equals(component.Xml, trigger, StringComparison.Ordinal))
+        if (MetadataPath.PathsEqual(component.Xml, trigger))
         {
             int suffixIndex = trigger.LastIndexOf(MetadataPath.MetaXmlSuffix, StringComparison.Ordinal);
             if (suffixIndex >= 0)

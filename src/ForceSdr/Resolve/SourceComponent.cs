@@ -122,7 +122,7 @@ public sealed class SourceComponent : IMetadataComponent
 
         foreach (string path in Walk(Content))
         {
-            if (!string.Equals(path, Xml, StringComparison.Ordinal))
+            if (!MetadataPath.PathsEqual(path, Xml))
             {
                 results.Add(path);
             }

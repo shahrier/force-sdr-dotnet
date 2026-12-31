@@ -60,6 +60,11 @@ public sealed class MetadataResolver
     {
         ArgumentNullException.ThrowIfNull(fsPath);
 
+        if (Path.AltDirectorySeparatorChar != Path.DirectorySeparatorChar)
+        {
+            fsPath = fsPath.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
+        }
+
         if (_tree is FileSystemTreeContainer fsTree)
         {
             using IDisposable _ = fsTree.BeginDirectoryCacheScope();

@@ -26,50 +26,28 @@ A Native-AOT-friendly C#/.NET 10 port of Salesforce's [`@salesforce/source-deplo
 
 > **Note:** `DigitalExperience` adapter/transformer is intentionally deferred to a later release.
 
-## C# Library Quick Start
+## Quick Start
+
+Install from NuGet (once published) or reference [ForceSdr.csproj](src/ForceSdr/ForceSdr.csproj) directly:
+
+```sh
+dotnet add package ForceSdr
+```
 
 ```csharp
-using ForceSdr.Client;
 using ForceSdr.Collections;
-using ForceSdr.Convert;
 using ForceSdr.Registry;
-using ForceSdr.Resolve;
 
-// Layer 1: Registry (optionally with GA decomposition presets)
-var registry = RegistryAccess.WithPresets("decomposeCustomLabels", "decomposePermissionSet");
-
-// Layer 2 & 3: Resolve source files and generate package.xml (API 68.0 baseline)
-var components = ComponentSet.FromSource(new FromSourceOptions
+var registry = RegistryAccess.FromProjectDirectory(".");
+ComponentSet components = ComponentSet.FromSource(new FromSourceOptions
 {
     FsPaths = ["force-app"],
     Registry = registry
 });
-string packageXml = components.GetPackageXml();
-
-// Layer 4: Convert Source format to a Metadata API ZIP buffer
-var converter = new MetadataConverter(registry);
-ConvertResult zip = converter.Convert(
-    components,
-    MetadataFormat.Metadata,
-    new ConvertOutputOptions { Type = ConvertOutputType.Zip, OutputZipPath = "deploy.zip" });
-
-// Layer 5: Call Salesforce Metadata API (SOAP or multipart REST deploy)
-var connection = new StaticMetadataConnection(
-    new Uri("https://example.my.salesforce.com"),
-    accessToken);
-
-using var client = new MetadataApiClient(connection, registry: registry);
-var classes = await client.ListMetadataAsync([new ListMetadataQuery("ApexClass")]);
-var deployResult = await client.DeployAsync(components, new DeployOptions
-{
-    CheckOnly = true,
-    UseRest = true
-});
-var retrieveResult = await client.RetrieveToDirectoryAsync(
-    components,
-    outputDirectory: "force-app",
-    merge: true);
+string packageXml = components.GetPackageXml(); // API 68.0 baseline
 ```
+
+For full C# app recipes (presets, `.forceignore`, manifests, Source ↔ MDAPI conversion, in-place merge, `MetadataApiClient` SOAP/REST deploys, refreshable tokens, `IHttpClientFactory`, progress, and diagnostics), see **[docs/quickstart.md](docs/quickstart.md)**.
 
 ## `force-sdr` CLI & `stdio` Sidecar
 
@@ -131,6 +109,8 @@ force-sdr-dotnet/
 ├── ForceSdr.sln                # Solution file
 ├── ARCHITECTURE.md             # 5-layer design, API baseline, & milestones
 ├── LICENSE                     # Apache-2.0 license
+├── docs/
+│   └── quickstart.md           # Recipe-based C# developer guide
 ├── src/ForceSdr/               # Core library (zero third-party runtime dependencies)
 │   ├── Registry/               # Layer 1: embedded registries, presets, RegistryJsonContext
 │   ├── Resolve/                # Layer 2: SourceComponent, ForceIgnore, MetadataResolver, 7 adapters

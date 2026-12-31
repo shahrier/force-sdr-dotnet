@@ -358,7 +358,7 @@ public sealed class ClientUnitTests
         Assert.Equal(12, lwcDiag.LineNumber);
         Assert.Equal(4, lwcDiag.ColumnNumber);
         Assert.Equal("Unexpected token (12:4)", lwcDiag.Error);
-        Assert.Equal("/src/lwc/myCard/myCard.js", lwcDiag.FilePath);
+        Assert.Equal("/src/lwc/myCard/myCard.js", lwcDiag.FilePath?.Replace('\\', '/'));
 
         ComponentDiagnostic auraDiag = DeployDiagnosticParser.Parse(aura, new DeployMessage(
             Changed: false, ColumnNumber: null, ComponentType: "AuraDefinitionBundle", Created: false,
@@ -367,7 +367,7 @@ public sealed class ClientUnitTests
         Assert.Equal(8, auraDiag.LineNumber);
         Assert.Equal(15, auraDiag.ColumnNumber);
         Assert.Equal("Invalid markup at 8, 15 (8:15)", auraDiag.Error);
-        Assert.Equal("/src/aura/myAura/myAura.cmp", auraDiag.FilePath);
+        Assert.Equal("/src/aura/myAura/myAura.cmp", auraDiag.FilePath?.Replace('\\', '/'));
 
         ComponentDiagnostic clsDiag = DeployDiagnosticParser.Parse(cls, new DeployMessage(
             Changed: false, ColumnNumber: 7, ComponentType: "ApexClass", Created: false,
@@ -376,7 +376,7 @@ public sealed class ClientUnitTests
         Assert.Equal(3, clsDiag.LineNumber);
         Assert.Equal(7, clsDiag.ColumnNumber);
         Assert.Equal("Missing semicolon (3:7)", clsDiag.Error);
-        Assert.Equal("/src/classes/Bad.cls", clsDiag.FilePath);
+        Assert.Equal("/src/classes/Bad.cls", clsDiag.FilePath?.Replace('\\', '/'));
     }
 
     [Fact]
@@ -724,7 +724,7 @@ public sealed class ClientUnitTests
         Assert.Contains(responses, r => r.Type == "Settings" && r.FullName == "Account" && r.State == ComponentStatus.Created);
         Assert.Contains(responses, r => r.Type == "GlobalValueSet" && r.FullName == "Tier" && r.State == ComponentStatus.Changed);
         Assert.Contains(responses, r => r.Type == "EmailFolder" && r.FullName == "Sales" && r.State == ComponentStatus.Created);
-        Assert.Contains(responses, r => r.Type == "UIBundle" && r.FilePath == "/proj/uiBundles/app/dist/index.html" && r.State == ComponentStatus.Created);
+        Assert.Contains(responses, r => r.Type == "UIBundle" && r.FilePath?.Replace('\\', '/') == "/proj/uiBundles/app/dist/index.html" && r.State == ComponentStatus.Created);
         Assert.DoesNotContain(responses, r => r.FilePath?.Contains("webapplicationcontentindex.json", StringComparison.Ordinal) == true);
         Assert.DoesNotContain(responses, r => string.Equals(r.FullName, "package.xml", StringComparison.Ordinal));
         Assert.Contains(responses, r => r.Type == "ApexClass" && r.FullName == "Gone" && r.State == ComponentStatus.Deleted);
@@ -788,8 +788,8 @@ public sealed class ClientUnitTests
 
         Assert.Contains(responses, r => r.Type == "ApexClass" && r.FullName == "MissingCls" && r.State == ComponentStatus.Failed);
         Assert.Contains(responses, r => r.Type == "" && r.State == ComponentStatus.Failed && r.Error == "Generic warning without quotes");
-        Assert.Contains(responses, r => r.Type == "ApexClass" && r.FullName == "Existing" && r.State == ComponentStatus.Changed && r.FilePath == "/ret/classes/Existing.cls");
-        Assert.Contains(responses, r => r.Type == "ApexClass" && r.FullName == "BrandNew" && r.State == ComponentStatus.Created && r.FilePath == "/ret/classes/BrandNew.cls");
+        Assert.Contains(responses, r => r.Type == "ApexClass" && r.FullName == "Existing" && r.State == ComponentStatus.Changed && r.FilePath?.Replace('\\', '/') == "/ret/classes/Existing.cls");
+        Assert.Contains(responses, r => r.Type == "ApexClass" && r.FullName == "BrandNew" && r.State == ComponentStatus.Created && r.FilePath?.Replace('\\', '/') == "/ret/classes/BrandNew.cls");
     }
 
     [Fact]

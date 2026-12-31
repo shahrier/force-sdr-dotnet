@@ -233,6 +233,11 @@ public static partial class MetadataPath
     internal static string NormalizeToPosix(string path) =>
         path.Replace('\\', '/');
 
+    internal static bool PathsEqual(string? left, string? right) =>
+        left is null || right is null
+            ? left is null && right is null
+            : string.Equals(NormalizeToPosix(left), NormalizeToPosix(right), StringComparison.Ordinal);
+
     private static void EnsureSafeDirectoryName(string directoryName, string typeName)
     {
         string[] segments = directoryName.Split('/', '\\');

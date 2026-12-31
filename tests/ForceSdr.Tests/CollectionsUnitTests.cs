@@ -137,11 +137,15 @@ public sealed class CollectionsUnitTests
             UseFsForceIgnore = false
         });
 
-        IReadOnlyList<string> apexFiles = set.GetComponentFilenames(new MetadataMember("Svc", "ApexClass"));
+        IReadOnlyList<string> apexFiles = set.GetComponentFilenames(new MetadataMember("Svc", "ApexClass"))
+            .Select(p => p.Replace('\\', '/'))
+            .ToList();
         Assert.Contains("/proj/classes/Svc.cls", apexFiles);
         Assert.Contains("/proj/classes/Svc.cls-meta.xml", apexFiles);
 
-        IReadOnlyList<string> fieldFiles = set.GetComponentFilenames(new MetadataMember("Order__c.Total__c", "CustomField"));
+        IReadOnlyList<string> fieldFiles = set.GetComponentFilenames(new MetadataMember("Order__c.Total__c", "CustomField"))
+            .Select(p => p.Replace('\\', '/'))
+            .ToList();
         Assert.Single(fieldFiles, "/proj/objects/Order__c/fields/Total__c.field-meta.xml");
     }
 

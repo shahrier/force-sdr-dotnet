@@ -48,7 +48,7 @@ public class MixedContentSourceAdapter(
     protected override SourceComponent? Populate(string trigger, SourceComponent? component, bool isResolvingSource)
     {
         string trimmedPath = TrimPathToContent(trigger);
-        string? contentPath = string.Equals(trimmedPath, component?.Xml, StringComparison.Ordinal)
+        string? contentPath = MetadataPath.PathsEqual(trimmedPath, component?.Xml)
             ? Tree.Find(
                 TreeFileType.Content,
                 MetadataPath.BaseName(trimmedPath),

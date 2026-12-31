@@ -28,7 +28,7 @@ public sealed class UiBundlesSourceAdapter(
             throw new ExpectedSourceFilesException(expectedXmlPath, Type.Name);
         }
 
-        if (string.Equals(source.Xml, expectedXmlPath, StringComparison.Ordinal))
+        if (MetadataPath.PathsEqual(source.Xml, expectedXmlPath))
         {
             return source;
         }
