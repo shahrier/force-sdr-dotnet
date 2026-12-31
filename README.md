@@ -32,10 +32,10 @@ A Native-AOT-friendly C#/.NET 10 port of Salesforce's [`@salesforce/source-deplo
 
 ## Quick Start
 
-Install from NuGet (once published) or reference [ForceSdr.csproj](src/ForceSdr/ForceSdr.csproj) directly:
+Install from [NuGet.org](https://www.nuget.org/packages/ForceSdr) (currently in preview) or reference [ForceSdr.csproj](src/ForceSdr/ForceSdr.csproj) directly:
 
 ```sh
-dotnet add package ForceSdr
+dotnet add package ForceSdr --prerelease
 ```
 
 ```csharp
