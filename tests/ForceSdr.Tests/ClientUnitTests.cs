@@ -25,6 +25,7 @@ public sealed class ClientUnitTests
     private sealed class MockHttpMessageHandler(Func<CapturedRequest, int, CancellationToken, Task<HttpResponseMessage>> responder)
         : HttpMessageHandler
     {
+        private readonly Lock _requestsLock = new();
         public List<CapturedRequest> Requests { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -43,8 +44,14 @@ public sealed class ClientUnitTests
                 SoapAction = soapAction,
                 Body = body
             };
-            Requests.Add(captured);
-            return await responder(captured, Requests.Count, cancellationToken).ConfigureAwait(false);
+            int count;
+            lock (_requestsLock)
+            {
+                Requests.Add(captured);
+                count = Requests.Count;
+            }
+
+            return await responder(captured, count, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -76,9 +83,9 @@ public sealed class ClientUnitTests
     [Fact]
     public async Task ListMetadataAsync_BatchesQueriesInChunksOfThreeAndParsesFileProperties()
     {
-        var handler = new MockHttpMessageHandler((req, callIndex, _) =>
+        var handler = new MockHttpMessageHandler((req, _, _) =>
         {
-            string body = callIndex == 1
+            string body = req.Body.Contains("<type>ApexClass</type>", StringComparison.Ordinal)
                 ? """
                   <listMetadataResponse xmlns="http://soap.sforce.com/2006/04/metadata">
                     <result>
@@ -142,7 +149,7 @@ public sealed class ClientUnitTests
         Assert.Equal("Ops/Daily", results[1].FullName);
 
         // Verify envelope, SOAPAction, endpoint, CallOptions, and <folder> before <type>
-        CapturedRequest first = handler.Requests[0];
+        CapturedRequest first = handler.Requests.Single(r => r.Body.Contains("<type>ApexClass</type>", StringComparison.Ordinal));
         Assert.Equal("https://example.my.salesforce.com/services/Soap/m/68.0", first.Uri.ToString());
         Assert.Equal("\"\"", first.SoapAction);
         Assert.Contains("force-sdr-tests", first.Body, StringComparison.Ordinal);
@@ -153,7 +160,8 @@ public sealed class ClientUnitTests
         Assert.Equal(3, qEls1.Count);
         Assert.Equal(["folder", "type"], qEls1[2].Elements().Select(e => e.Name.LocalName).ToArray());
 
-        XDocument doc2 = XDocument.Parse(handler.Requests[1].Body);
+        CapturedRequest second = handler.Requests.Single(r => r.Body.Contains("<type>Flow</type>", StringComparison.Ordinal));
+        XDocument doc2 = XDocument.Parse(second.Body);
         XElement listEl2 = doc2.Descendants().First(e => e.Name.LocalName == "listMetadata");
         Assert.Equal(2, listEl2.Elements().Count(e => e.Name.LocalName == "queries"));
     }
@@ -1210,6 +1218,122 @@ public sealed class ClientUnitTests
         Assert.Single(status.Messages);
         Assert.Single(status.FileProperties);
         Assert.Equal(largeZipPayload.Length, status.ZipBase64!.Length);
+    }
+
+    [Fact]
+    public async Task SoapTransport_StreamingResponse_ObservesCancellationDuringBodyRead()
+    {
+        var secondReadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        byte[] prefix = Encoding.UTF8.GetBytes(
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
+              <soapenv:Body>
+                <listMetadataResponse xmlns="http://soap.sforce.com/2006/04/metadata">
+                  <result><fullName>Partial</fullName>
+            """);
+
+        var handler = new RawHttpMessageHandler((_, _, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new PrefixThenStallStream(prefix, secondReadStarted))
+            }));
+
+        using var http = new HttpClient(handler);
+        using var client = new MetadataApiClient(
+            new StaticMetadataConnection(new Uri("https://example.my.salesforce.com"), "TOKEN"),
+            http);
+
+        using var cts = new CancellationTokenSource();
+        Task<IReadOnlyList<FileProperties>> call = client.ListMetadataAsync(
+            [new ListMetadataQuery("ApexClass")],
+            cancellationToken: cts.Token);
+
+        await secondReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => call.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task ListMetadataAsync_CancelsSiblingBatchesAndRethrowsOriginalFailurePromptly()
+    {
+        var siblingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var siblingCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFault = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var handler = new RawHttpMessageHandler(async (request, _, ct) =>
+        {
+            string body = await request.Content!.ReadAsStringAsync(ct);
+            if (body.Contains("Type0", StringComparison.Ordinal))
+            {
+                await releaseFault.Task.WaitAsync(ct);
+                return SoapResponse(
+                    """<soapenv:Fault><faultcode>sf:INVALID_TYPE</faultcode><faultstring>Unknown metadata type</faultstring></soapenv:Fault>""",
+                    HttpStatusCode.InternalServerError);
+            }
+
+            siblingStarted.TrySetResult();
+            using CancellationTokenRegistration reg = ct.Register(() => siblingCanceled.TrySetResult());
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            throw new InvalidOperationException("Unreachable");
+        });
+
+        using var http = new HttpClient(handler);
+        using var client = new MetadataApiClient(
+            new StaticMetadataConnection(new Uri("https://example.my.salesforce.com"), "TOKEN"),
+            http);
+
+        ListMetadataQuery[] queries = Enumerable.Range(0, 6)
+            .Select(i => new ListMetadataQuery($"Type{i}"))
+            .ToArray();
+
+        Task<IReadOnlyList<FileProperties>> call = client.ListMetadataAsync(queries);
+        await siblingStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        releaseFault.TrySetResult();
+
+        MetadataApiException ex = await Assert.ThrowsAsync<MetadataApiException>(
+            () => call.WaitAsync(TimeSpan.FromSeconds(5)));
+
+        Assert.Equal("sf:INVALID_TYPE", ex.FaultCode);
+        await siblingCanceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    private sealed class PrefixThenStallStream(byte[] prefix, TaskCompletionSource secondReadStarted) : Stream
+    {
+        private bool _sentPrefix;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!_sentPrefix)
+            {
+                _sentPrefix = true;
+                int len = Math.Min(prefix.Length, buffer.Length);
+                prefix.AsMemory(0, len).CopyTo(buffer);
+                return len;
+            }
+
+            secondReadStarted.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
     }
 
     private sealed class RawHttpMessageHandler(Func<HttpRequestMessage, int, CancellationToken, Task<HttpResponseMessage>> responder)

@@ -35,20 +35,25 @@ public sealed class FileSystemTreeContainer : ITreeContainer
         string full = ResolvePath(fsPath);
         if (_cache is not null && !EndsWithSeparator(full))
         {
-            if (_cache.ContainsKey(full))
+            if (_cache.TryGetValue(full, out DirectoryCacheEntry? selfEntry))
             {
-                return true;
+                return selfEntry.DirectoryExists;
             }
 
             string? parent = Path.GetDirectoryName(full);
             if (parent is not null && _cache.TryGetValue(parent, out DirectoryCacheEntry? entry))
             {
                 string name = Path.GetFileName(full);
-                return entry.AllNames.Contains(name);
+                if (entry.SymlinkNames is not null && entry.SymlinkNames.Contains(name))
+                {
+                    return ExistsFollowingSymlinks(full);
+                }
+
+                return entry.ExistingNonSymlinkNames.Contains(name);
             }
         }
 
-        return File.Exists(full) || Directory.Exists(full);
+        return ExistsFollowingSymlinks(full);
     }
 
     public bool IsDirectory(string fsPath)
@@ -96,7 +101,7 @@ public sealed class FileSystemTreeContainer : ITreeContainer
     public Stream OpenRead(string fsPath)
     {
         string full = ResolvePath(fsPath);
-        if (!File.Exists(full))
+        if (!ExistsFollowingSymlinks(full))
         {
             throw new FileNotFoundException($"File not found: {fsPath}", full);
         }
@@ -146,6 +151,36 @@ public sealed class FileSystemTreeContainer : ITreeContainer
         path.Length > 0
         && (path[^1] == Path.DirectorySeparatorChar || path[^1] == Path.AltDirectorySeparatorChar);
 
+    private static bool ExistsFollowingSymlinks(string full)
+    {
+        if (Directory.Exists(full))
+        {
+            return true;
+        }
+
+        if (!File.Exists(full))
+        {
+            return false;
+        }
+
+        // On .NET 7+, File.Exists returns true for dangling symlinks via lstat fallback.
+        // Resolve symlink targets to match Node fs.existsSync and prevent adapters from opening missing targets.
+        try
+        {
+            FileSystemInfo? target = File.ResolveLinkTarget(full, returnFinalTarget: true);
+            if (target is null)
+            {
+                return true;
+            }
+
+            return File.Exists(target.FullName) || Directory.Exists(target.FullName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     private static IReadOnlyList<string> LoadDirectoryNames(string fullPath)
     {
         if (!Directory.Exists(fullPath))
@@ -179,7 +214,8 @@ public sealed class FileSystemTreeContainer : ITreeContainer
         try
         {
             var names = new List<string>();
-            var allNames = new HashSet<string>(StringComparer.Ordinal);
+            var existingNonSymlinkNames = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<string>? symlinkNames = null;
             var isDirMap = new Dictionary<string, bool>(StringComparer.Ordinal);
             var byBaseName = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             var dirInfo = new DirectoryInfo(fullPath);
@@ -187,11 +223,16 @@ public sealed class FileSystemTreeContainer : ITreeContainer
             foreach (FileSystemInfo info in dirInfo.EnumerateFileSystemInfos())
             {
                 names.Add(info.Name);
-                allNames.Add(info.Name);
-                // Omit symlinks so IsDirectory follows them via Directory.Exists.
+                // Omit symlinks so Exists and IsDirectory follow targets via File.Exists/Directory.Exists.
                 if (info.LinkTarget is null)
                 {
+                    existingNonSymlinkNames.Add(info.Name);
                     isDirMap[info.Name] = info.Attributes.HasFlag(FileAttributes.Directory);
+                }
+                else
+                {
+                    symlinkNames ??= new HashSet<string>(StringComparer.Ordinal);
+                    symlinkNames.Add(info.Name);
                 }
 
                 string baseName = MetadataPath.BaseName(info.Name);
@@ -204,7 +245,7 @@ public sealed class FileSystemTreeContainer : ITreeContainer
                 bucket.Add(info.Name);
             }
 
-            return new DirectoryCacheEntry(names, allNames, isDirMap, byBaseName);
+            return new DirectoryCacheEntry(DirectoryExists: true, names, existingNonSymlinkNames, symlinkNames, isDirMap, byBaseName);
         }
         catch (Exception ex) when (ex is DirectoryNotFoundException or IOException)
         {
@@ -213,13 +254,15 @@ public sealed class FileSystemTreeContainer : ITreeContainer
     }
 
     private sealed record DirectoryCacheEntry(
+        bool DirectoryExists,
         IReadOnlyList<string> Names,
-        IReadOnlySet<string> AllNames,
+        IReadOnlySet<string> ExistingNonSymlinkNames,
+        IReadOnlySet<string>? SymlinkNames,
         IReadOnlyDictionary<string, bool> IsDirectoryByName,
         IReadOnlyDictionary<string, List<string>> ByBaseName)
     {
         public static readonly DirectoryCacheEntry Empty =
-            new([], new HashSet<string>(StringComparer.Ordinal), new Dictionary<string, bool>(StringComparer.Ordinal), new Dictionary<string, List<string>>(StringComparer.Ordinal));
+            new(DirectoryExists: false, [], new HashSet<string>(StringComparer.Ordinal), null, new Dictionary<string, bool>(StringComparer.Ordinal), new Dictionary<string, List<string>>(StringComparer.Ordinal));
     }
 
     private sealed class CacheScope(FileSystemTreeContainer owner) : IDisposable

@@ -37,10 +37,10 @@ internal sealed class MetadataSoapTransport
             operationName,
             bodyChildren,
             maxRetryableErrors,
-            static reader =>
+            static async (reader, ct) =>
             {
                 using XmlReader sub = reader.ReadSubtree();
-                return XElement.Load(sub);
+                return await XElement.LoadAsync(sub, LoadOptions.None, ct).ConfigureAwait(false);
             },
             cancellationToken);
 
@@ -48,7 +48,7 @@ internal sealed class MetadataSoapTransport
         string operationName,
         IEnumerable<XElement> bodyChildren,
         int maxRetryableErrors,
-        Func<XmlReader, T> parseResponse,
+        Func<XmlReader, CancellationToken, Task<T>> parseResponse,
         CancellationToken cancellationToken)
     {
         string apiVersion = _connection.ApiVersion;
@@ -99,7 +99,12 @@ internal sealed class MetadataSoapTransport
                     .ReadAsStreamAsync(cancellationToken)
                     .ConfigureAwait(false);
 
-                return ParseSoapResponseStream(response.StatusCode, responseStream, accessToken, parseResponse);
+                return await ParseSoapResponseStreamAsync(
+                    response.StatusCode,
+                    responseStream,
+                    accessToken,
+                    parseResponse,
+                    cancellationToken).ConfigureAwait(false);
             }
             catch (HttpRequestException ex) when (attempt < maxAttempts)
             {
@@ -175,23 +180,27 @@ internal sealed class MetadataSoapTransport
         return sb.ToString();
     }
 
-    private static T ParseSoapResponseStream<T>(
+    private static async Task<T> ParseSoapResponseStreamAsync<T>(
         HttpStatusCode statusCode,
         Stream responseStream,
         string accessToken,
-        Func<XmlReader, T> parseResponse)
+        Func<XmlReader, CancellationToken, Task<T>> parseResponse,
+        CancellationToken cancellationToken)
     {
         var settings = new XmlReaderSettings
         {
+            Async = true,
             DtdProcessing = DtdProcessing.Prohibit,
             XmlResolver = null
         };
 
         try
         {
-            using XmlReader reader = XmlReader.Create(responseStream, settings);
+            using var cancellableStream = new CancellableReadStream(responseStream, cancellationToken);
+            using XmlReader reader = XmlReader.Create(cancellableStream, settings);
 
-            if (!reader.MoveToContent().Equals(XmlNodeType.Element))
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!(await reader.MoveToContentAsync().ConfigureAwait(false)).Equals(XmlNodeType.Element))
             {
                 throw new MetadataApiException(
                     $"Metadata API request failed with empty response (HTTP {(int)statusCode}).",
@@ -200,8 +209,9 @@ internal sealed class MetadataSoapTransport
 
             int envelopeDepth = reader.Depth;
             bool foundBody = false;
-            while (reader.Read())
+            while (await reader.ReadAsync().ConfigureAwait(false))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == envelopeDepth)
                 {
                     break;
@@ -239,8 +249,9 @@ internal sealed class MetadataSoapTransport
 
             int bodyDepth = reader.Depth;
             bool foundChild = false;
-            while (reader.Read())
+            while (await reader.ReadAsync().ConfigureAwait(false))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == bodyDepth)
                 {
                     break;
@@ -270,7 +281,7 @@ internal sealed class MetadataSoapTransport
             if (string.Equals(reader.LocalName, "Fault", StringComparison.Ordinal))
             {
                 using XmlReader faultSub = reader.ReadSubtree();
-                XElement fault = XElement.Load(faultSub);
+                XElement fault = await XElement.LoadAsync(faultSub, LoadOptions.None, cancellationToken).ConfigureAwait(false);
                 string? faultCode = GetChildText(fault, "faultcode");
                 string? faultString = GetChildText(fault, "faultstring");
                 string safeFaultCode = RedactToken(faultCode, accessToken);
@@ -293,7 +304,12 @@ internal sealed class MetadataSoapTransport
                     statusCode: statusCode);
             }
 
-            return parseResponse(reader);
+            return await parseResponse(reader, cancellationToken).ConfigureAwait(false);
+        }
+        catch (IOException) when (cancellationToken.IsCancellationRequested)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw;
         }
         catch (XmlException ex)
         {
@@ -302,6 +318,62 @@ internal sealed class MetadataSoapTransport
                 statusCode: statusCode,
                 innerException: ex);
         }
+    }
+
+    private sealed class CancellableReadStream(Stream inner, CancellationToken cancellationToken) : Stream
+    {
+        public override bool CanRead => inner.CanRead;
+        public override bool CanSeek => inner.CanSeek;
+        public override bool CanWrite => false;
+        public override long Length => inner.Length;
+
+        public override long Position
+        {
+            get => inner.Position;
+            set => inner.Position = value;
+        }
+
+        public override void Flush() => inner.Flush();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return inner.Read(buffer, offset, count);
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return inner.Read(buffer);
+        }
+
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct)
+        {
+            if (!ct.CanBeCanceled || ct == cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return await inner.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
+            }
+
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ct);
+            return await inner.ReadAsync(buffer.AsMemory(offset, count), linked.Token).ConfigureAwait(false);
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            if (!ct.CanBeCanceled || ct == cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            }
+
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ct);
+            return await inner.ReadAsync(buffer, linked.Token).ConfigureAwait(false);
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private static bool IsRetryableStatusCode(HttpStatusCode statusCode) =>

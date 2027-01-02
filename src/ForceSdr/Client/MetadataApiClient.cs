@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Net;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
@@ -78,6 +79,8 @@ public sealed class MetadataApiClient : IDisposable
             ? _connection.ApiVersion
             : asOfVersion.Trim();
 
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (queries.Count <= MaxListMetadataQueriesPerCall)
         {
             return await _transport
@@ -85,7 +88,7 @@ public sealed class MetadataApiClient : IDisposable
                     "listMetadata",
                     BuildListMetadataBody(queries, 0, queries.Count, effectiveVersion),
                     _defaultPollingOptions.MaxRetryableErrors,
-                    ReadListMetadataResponse,
+                    ReadListMetadataResponseAsync,
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -93,6 +96,8 @@ public sealed class MetadataApiClient : IDisposable
         int batchCount = (queries.Count + MaxListMetadataQueriesPerCall - 1) / MaxListMetadataQueriesPerCall;
         var batchResults = new List<FileProperties>[batchCount];
         using var gate = new SemaphoreSlim(MaxConcurrentListMetadataBatches, MaxConcurrentListMetadataBatches);
+        using var siblingCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Exception? firstFailure = null;
         var tasks = new Task[batchCount];
 
         for (int batchIndex = 0; batchIndex < batchCount; batchIndex++)
@@ -104,26 +109,55 @@ public sealed class MetadataApiClient : IDisposable
 
             tasks[idx] = Task.Run(async () =>
             {
-                await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                bool acquired = false;
                 try
                 {
+                    await gate.WaitAsync(siblingCts.Token).ConfigureAwait(false);
+                    acquired = true;
                     batchResults[idx] = await _transport
                         .InvokeAndParseAsync(
                             "listMetadata",
                             body,
                             _defaultPollingOptions.MaxRetryableErrors,
-                            ReadListMetadataResponse,
-                            cancellationToken)
+                            ReadListMetadataResponseAsync,
+                            siblingCts.Token)
                         .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (siblingCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                {
+                    // Sibling batch already recorded the primary failure and triggered cancellation.
+                }
+                catch (Exception ex)
+                {
+                    if (Interlocked.CompareExchange(ref firstFailure, ex, null) is null)
+                    {
+                        try
+                        {
+                            await siblingCts.CancelAsync().ConfigureAwait(false);
+                        }
+                        catch (ObjectDisposedException)
+                        {
+                        }
+                    }
                 }
                 finally
                 {
-                    gate.Release();
+                    if (acquired)
+                    {
+                        gate.Release();
+                    }
                 }
-            }, cancellationToken);
+            }, CancellationToken.None);
         }
 
         await Task.WhenAll(tasks).ConfigureAwait(false);
+
+        if (firstFailure is not null)
+        {
+            ExceptionDispatchInfo.Capture(firstFailure).Throw();
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         int totalCount = 0;
         foreach (List<FileProperties> batch in batchResults)
@@ -423,7 +457,7 @@ public sealed class MetadataApiClient : IDisposable
                 "checkRetrieveStatus",
                 body,
                 _defaultPollingOptions.MaxRetryableErrors,
-                ReadRetrieveStatusResponse,
+                ReadRetrieveStatusResponseAsync,
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -735,7 +769,7 @@ public sealed class MetadataApiClient : IDisposable
             Message: GetString(el, "message"),
             StatusCode: GetString(el, "statusCode"));
 
-    private static List<FileProperties> ReadListMetadataResponse(XmlReader reader)
+    private static async Task<List<FileProperties>> ReadListMetadataResponseAsync(XmlReader reader, CancellationToken cancellationToken)
     {
         var results = new List<FileProperties>();
         if (reader.IsEmptyElement)
@@ -744,8 +778,9 @@ public sealed class MetadataApiClient : IDisposable
         }
 
         int responseDepth = reader.Depth;
-        while (reader.Read())
+        while (await reader.ReadAsync().ConfigureAwait(false))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == responseDepth)
             {
                 break;
@@ -757,11 +792,11 @@ public sealed class MetadataApiClient : IDisposable
             {
                 if (!MetadataSoapTransport.IsNilAttribute(reader) && !reader.IsEmptyElement)
                 {
-                    results.Add(ReadFileProperties(reader));
+                    results.Add(await ReadFilePropertiesAsync(reader, cancellationToken).ConfigureAwait(false));
                 }
                 else if (!reader.IsEmptyElement)
                 {
-                    SkipElement(reader);
+                    await SkipElementAsync(reader, cancellationToken).ConfigureAwait(false);
                 }
             }
         }
@@ -769,7 +804,7 @@ public sealed class MetadataApiClient : IDisposable
         return results;
     }
 
-    private static FileProperties ReadFileProperties(XmlReader reader)
+    private static async Task<FileProperties> ReadFilePropertiesAsync(XmlReader reader, CancellationToken cancellationToken)
     {
         string createdById = string.Empty;
         string createdByName = string.Empty;
@@ -785,8 +820,9 @@ public sealed class MetadataApiClient : IDisposable
         string type = string.Empty;
 
         int depth = reader.Depth;
-        while (reader.Read())
+        while (await reader.ReadAsync().ConfigureAwait(false))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth)
             {
                 break;
@@ -799,19 +835,19 @@ public sealed class MetadataApiClient : IDisposable
 
             switch (reader.LocalName)
             {
-                case "createdById": createdById = ReadLeafElementValue(reader) ?? string.Empty; break;
-                case "createdByName": createdByName = ReadLeafElementValue(reader) ?? string.Empty; break;
-                case "createdDate": createdDate = ReadLeafElementValue(reader) ?? string.Empty; break;
-                case "fileName": fileName = ReadLeafElementValue(reader) ?? string.Empty; break;
-                case "fullName": fullName = ReadLeafElementValue(reader) ?? string.Empty; break;
-                case "id": id = ReadLeafElementValue(reader) ?? string.Empty; break;
-                case "lastModifiedById": lastModifiedById = ReadLeafElementValue(reader) ?? string.Empty; break;
-                case "lastModifiedByName": lastModifiedByName = ReadLeafElementValue(reader) ?? string.Empty; break;
-                case "lastModifiedDate": lastModifiedDate = ReadLeafElementValue(reader) ?? string.Empty; break;
-                case "manageableState": manageableState = ReadLeafElementValue(reader); break;
-                case "namespacePrefix": namespacePrefix = ReadLeafElementValue(reader); break;
-                case "type": type = ReadLeafElementValue(reader) ?? string.Empty; break;
-                default: SkipElement(reader); break;
+                case "createdById": createdById = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false) ?? string.Empty; break;
+                case "createdByName": createdByName = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false) ?? string.Empty; break;
+                case "createdDate": createdDate = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false) ?? string.Empty; break;
+                case "fileName": fileName = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false) ?? string.Empty; break;
+                case "fullName": fullName = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false) ?? string.Empty; break;
+                case "id": id = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false) ?? string.Empty; break;
+                case "lastModifiedById": lastModifiedById = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false) ?? string.Empty; break;
+                case "lastModifiedByName": lastModifiedByName = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false) ?? string.Empty; break;
+                case "lastModifiedDate": lastModifiedDate = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false) ?? string.Empty; break;
+                case "manageableState": manageableState = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false); break;
+                case "namespacePrefix": namespacePrefix = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false); break;
+                case "type": type = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false) ?? string.Empty; break;
+                default: await SkipElementAsync(reader, cancellationToken).ConfigureAwait(false); break;
             }
         }
 
@@ -830,13 +866,14 @@ public sealed class MetadataApiClient : IDisposable
             Type: type);
     }
 
-    private static RetrieveStatus ReadRetrieveStatusResponse(XmlReader reader)
+    private static async Task<RetrieveStatus> ReadRetrieveStatusResponseAsync(XmlReader reader, CancellationToken cancellationToken)
     {
         if (!reader.IsEmptyElement)
         {
             int responseDepth = reader.Depth;
-            while (reader.Read())
+            while (await reader.ReadAsync().ConfigureAwait(false))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == responseDepth)
                 {
                     break;
@@ -851,7 +888,7 @@ public sealed class MetadataApiClient : IDisposable
                         break;
                     }
 
-                    return ReadRetrieveStatus(reader);
+                    return await ReadRetrieveStatusAsync(reader, cancellationToken).ConfigureAwait(false);
                 }
             }
         }
@@ -859,7 +896,7 @@ public sealed class MetadataApiClient : IDisposable
         throw new MetadataApiException("SOAP response is missing expected element 'result'.");
     }
 
-    private static RetrieveStatus ReadRetrieveStatus(XmlReader reader)
+    private static async Task<RetrieveStatus> ReadRetrieveStatusAsync(XmlReader reader, CancellationToken cancellationToken)
     {
         string id = string.Empty;
         RequestStatus status = RequestStatus.Pending;
@@ -874,8 +911,9 @@ public sealed class MetadataApiClient : IDisposable
         if (!reader.IsEmptyElement)
         {
             int depth = reader.Depth;
-            while (reader.Read())
+            while (await reader.ReadAsync().ConfigureAwait(false))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth)
                 {
                     break;
@@ -888,34 +926,34 @@ public sealed class MetadataApiClient : IDisposable
 
                 switch (reader.LocalName)
                 {
-                    case "id": id = ReadLeafElementValue(reader) ?? string.Empty; break;
-                    case "status": status = ParseRequestStatus(ReadLeafElementValue(reader)); break;
-                    case "success": success = ParseBool(ReadLeafElementValue(reader)); break;
-                    case "done": done = ParseBool(ReadLeafElementValue(reader)); break;
-                    case "errorMessage": errorMessage = ReadLeafElementValue(reader); break;
-                    case "errorStatusCode": errorStatusCode = ReadLeafElementValue(reader); break;
+                    case "id": id = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false) ?? string.Empty; break;
+                    case "status": status = ParseRequestStatus(await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false)); break;
+                    case "success": success = ParseBool(await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false)); break;
+                    case "done": done = ParseBool(await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false)); break;
+                    case "errorMessage": errorMessage = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false); break;
+                    case "errorStatusCode": errorStatusCode = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false); break;
                     case "fileProperties":
                         if (!MetadataSoapTransport.IsNilAttribute(reader) && !reader.IsEmptyElement)
                         {
-                            props.Add(ReadFileProperties(reader));
+                            props.Add(await ReadFilePropertiesAsync(reader, cancellationToken).ConfigureAwait(false));
                         }
                         else if (!reader.IsEmptyElement)
                         {
-                            SkipElement(reader);
+                            await SkipElementAsync(reader, cancellationToken).ConfigureAwait(false);
                         }
                         break;
                     case "messages":
                         if (!MetadataSoapTransport.IsNilAttribute(reader) && !reader.IsEmptyElement)
                         {
-                            messages.Add(ReadRetrieveMessage(reader));
+                            messages.Add(await ReadRetrieveMessageAsync(reader, cancellationToken).ConfigureAwait(false));
                         }
                         else if (!reader.IsEmptyElement)
                         {
-                            SkipElement(reader);
+                            await SkipElementAsync(reader, cancellationToken).ConfigureAwait(false);
                         }
                         break;
-                    case "zipFile": zipBase64 = ReadLeafElementValue(reader); break;
-                    default: SkipElement(reader); break;
+                    case "zipFile": zipBase64 = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false); break;
+                    default: await SkipElementAsync(reader, cancellationToken).ConfigureAwait(false); break;
                 }
             }
         }
@@ -932,14 +970,15 @@ public sealed class MetadataApiClient : IDisposable
             ZipBase64: zipBase64);
     }
 
-    private static RetrieveMessage ReadRetrieveMessage(XmlReader reader)
+    private static async Task<RetrieveMessage> ReadRetrieveMessageAsync(XmlReader reader, CancellationToken cancellationToken)
     {
         string fileName = string.Empty;
         string problem = string.Empty;
 
         int depth = reader.Depth;
-        while (reader.Read())
+        while (await reader.ReadAsync().ConfigureAwait(false))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth)
             {
                 break;
@@ -952,16 +991,16 @@ public sealed class MetadataApiClient : IDisposable
 
             switch (reader.LocalName)
             {
-                case "fileName": fileName = ReadLeafElementValue(reader) ?? string.Empty; break;
-                case "problem": problem = ReadLeafElementValue(reader) ?? string.Empty; break;
-                default: SkipElement(reader); break;
+                case "fileName": fileName = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false) ?? string.Empty; break;
+                case "problem": problem = await ReadLeafElementValueAsync(reader, cancellationToken).ConfigureAwait(false) ?? string.Empty; break;
+                default: await SkipElementAsync(reader, cancellationToken).ConfigureAwait(false); break;
             }
         }
 
         return new RetrieveMessage(fileName, problem);
     }
 
-    private static string? ReadLeafElementValue(XmlReader reader)
+    private static async Task<string?> ReadLeafElementValueAsync(XmlReader reader, CancellationToken cancellationToken)
     {
         bool isNil = MetadataSoapTransport.IsNilAttribute(reader);
         if (reader.IsEmptyElement)
@@ -973,8 +1012,9 @@ public sealed class MetadataApiClient : IDisposable
         string? first = null;
         StringBuilder? sb = null;
 
-        while (reader.Read())
+        while (await reader.ReadAsync().ConfigureAwait(false))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == leafDepth)
             {
                 break;
@@ -1008,7 +1048,7 @@ public sealed class MetadataApiClient : IDisposable
         return sb is not null ? sb.ToString() : (first ?? string.Empty);
     }
 
-    private static void SkipElement(XmlReader reader)
+    private static async Task SkipElementAsync(XmlReader reader, CancellationToken cancellationToken)
     {
         if (reader.IsEmptyElement)
         {
@@ -1016,8 +1056,9 @@ public sealed class MetadataApiClient : IDisposable
         }
 
         int depth = reader.Depth;
-        while (reader.Read())
+        while (await reader.ReadAsync().ConfigureAwait(false))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth)
             {
                 return;

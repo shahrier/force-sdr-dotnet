@@ -262,6 +262,85 @@ public sealed class ResolveUnitTests
         }
     }
 
+    [Fact]
+    public void FileSystemTreeCache_MatchesUncachedSymlinkAndNonExistentDirSemantics()
+    {
+        string tmp = Path.Combine(Path.GetTempPath(), $"force-sdr-symlink-{Guid.NewGuid():N}");
+        try
+        {
+            string classesDir = Path.Combine(tmp, "force-app", "main", "default", "classes");
+            string missingDir = Path.Combine(tmp, "does-not-exist");
+            Directory.CreateDirectory(classesDir);
+
+            string targetCls = Path.Combine(tmp, "BarTarget.cls");
+            string targetDir = Path.Combine(tmp, "RealDir");
+            File.WriteAllText(targetCls, "public class Bar {}");
+            Directory.CreateDirectory(targetDir);
+
+            string danglingCls = Path.Combine(classesDir, "Foo.cls");
+            string danglingMeta = Path.Combine(classesDir, "Foo.cls-meta.xml");
+            string validLinkCls = Path.Combine(classesDir, "Bar.cls");
+            string validLinkMeta = Path.Combine(classesDir, "Bar.cls-meta.xml");
+            string validDirLink = Path.Combine(classesDir, "LinkedDir");
+
+            File.WriteAllText(danglingMeta, "<ApexClass/>");
+            File.WriteAllText(validLinkMeta, "<ApexClass/>");
+
+            try
+            {
+                File.CreateSymbolicLink(danglingCls, Path.Combine(tmp, "MissingTarget.cls"));
+                File.CreateSymbolicLink(validLinkCls, targetCls);
+                Directory.CreateSymbolicLink(validDirLink, targetDir);
+            }
+            catch (Exception ex) when (OperatingSystem.IsWindows() && ex is UnauthorizedAccessException or IOException)
+            {
+                return;
+            }
+
+            var uncached = new FileSystemTreeContainer();
+            var cached = new FileSystemTreeContainer();
+            using (cached.BeginDirectoryCacheScope())
+            {
+                Assert.Empty(cached.ReadDirectory(missingDir));
+                Assert.False(cached.Exists(missingDir));
+
+                _ = cached.ReadDirectory(classesDir);
+                Assert.Equal(uncached.Exists(danglingCls), cached.Exists(danglingCls));
+                Assert.False(cached.Exists(danglingCls));
+                Assert.Equal(uncached.IsDirectory(danglingCls), cached.IsDirectory(danglingCls));
+
+                Assert.Equal(uncached.Exists(validLinkCls), cached.Exists(validLinkCls));
+                Assert.True(cached.Exists(validLinkCls));
+                Assert.Equal(uncached.IsDirectory(validLinkCls), cached.IsDirectory(validLinkCls));
+                Assert.False(cached.IsDirectory(validLinkCls));
+
+                Assert.Equal(uncached.Exists(validDirLink), cached.Exists(validDirLink));
+                Assert.True(cached.Exists(validDirLink));
+                Assert.Equal(uncached.IsDirectory(validDirLink), cached.IsDirectory(validDirLink));
+                Assert.True(cached.IsDirectory(validDirLink));
+
+                Assert.Equal(uncached.Exists(danglingMeta), cached.Exists(danglingMeta));
+                Assert.True(cached.Exists(danglingMeta));
+            }
+
+            IReadOnlyList<SourceComponent> validComponents =
+                new MetadataResolver(tree: new FileSystemTreeContainer(), useFsForceIgnore: false)
+                    .GetComponentsFromPath(validLinkMeta);
+            Assert.Contains(validComponents, c => c.FullName == "Bar" && c.Content == validLinkCls && c.Xml == validLinkMeta);
+
+            Assert.Throws<ExpectedSourceFilesException>(() =>
+                new MetadataResolver(tree: new FileSystemTreeContainer(), useFsForceIgnore: false)
+                    .GetComponentsFromPath(danglingMeta));
+        }
+        finally
+        {
+            if (Directory.Exists(tmp))
+            {
+                Directory.Delete(tmp, recursive: true);
+            }
+        }
+    }
+
     private static void WriteZipEntry(ZipArchive archive, string name, string content)
     {
         ZipArchiveEntry entry = archive.CreateEntry(name);
