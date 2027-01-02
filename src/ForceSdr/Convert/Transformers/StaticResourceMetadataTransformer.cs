@@ -222,7 +222,7 @@ public sealed class StaticResourceMetadataTransformer(RegistryAccess registry, C
             foreach (string file in files)
             {
                 string entryName = MetadataPath.NormalizeToPosix(Path.GetRelativePath(rootDir, file));
-                ZipArchiveEntry entry = archive.CreateEntry(entryName, CompressionLevel.SmallestSize);
+                ZipArchiveEntry entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
                 using Stream entryStream = entry.Open();
                 using Stream sourceStream = tree.OpenRead(file);
                 sourceStream.CopyTo(entryStream);

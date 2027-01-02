@@ -28,10 +28,27 @@ internal sealed class MetadataSoapTransport
         _httpClient = httpClient;
     }
 
-    public async Task<XElement> InvokeAsync(
+    public Task<XElement> InvokeAsync(
         string operationName,
         IEnumerable<XElement> bodyChildren,
         int maxRetryableErrors,
+        CancellationToken cancellationToken) =>
+        InvokeAndParseAsync(
+            operationName,
+            bodyChildren,
+            maxRetryableErrors,
+            static reader =>
+            {
+                using XmlReader sub = reader.ReadSubtree();
+                return XElement.Load(sub);
+            },
+            cancellationToken);
+
+    public async Task<T> InvokeAndParseAsync<T>(
+        string operationName,
+        IEnumerable<XElement> bodyChildren,
+        int maxRetryableErrors,
+        Func<XmlReader, T> parseResponse,
         CancellationToken cancellationToken)
     {
         string apiVersion = _connection.ApiVersion;
@@ -66,10 +83,8 @@ internal sealed class MetadataSoapTransport
                 request.Headers.TryAddWithoutValidation("SOAPAction", "\"\"");
 
                 using HttpResponseMessage response = await _httpClient
-                    .SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken)
+                    .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                     .ConfigureAwait(false);
-
-                string responseXml = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
                 if (IsRetryableStatusCode(response.StatusCode) && attempt < maxAttempts)
                 {
@@ -80,7 +95,11 @@ internal sealed class MetadataSoapTransport
                     continue;
                 }
 
-                return ParseSoapResponse(response.StatusCode, responseXml, accessToken);
+                await using Stream responseStream = await response.Content
+                    .ReadAsStreamAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                return ParseSoapResponseStream(response.StatusCode, responseStream, accessToken, parseResponse);
             }
             catch (HttpRequestException ex) when (attempt < maxAttempts)
             {
@@ -107,6 +126,12 @@ internal sealed class MetadataSoapTransport
     {
         XAttribute? nilAttr = element.Attribute(XsiNs + "nil");
         return nilAttr is not null && string.Equals(nilAttr.Value, "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool IsNilAttribute(XmlReader reader)
+    {
+        string? nil = reader.GetAttribute("nil", XsiNs.NamespaceName);
+        return string.Equals(nil, "true", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string BuildEnvelope(
@@ -150,26 +175,125 @@ internal sealed class MetadataSoapTransport
         return sb.ToString();
     }
 
-    private static XElement ParseSoapResponse(HttpStatusCode statusCode, string responseXml, string accessToken)
+    private static T ParseSoapResponseStream<T>(
+        HttpStatusCode statusCode,
+        Stream responseStream,
+        string accessToken,
+        Func<XmlReader, T> parseResponse)
     {
-        if (string.IsNullOrWhiteSpace(responseXml))
+        var settings = new XmlReaderSettings
         {
-            throw new MetadataApiException(
-                $"Metadata API request failed with empty response (HTTP {(int)statusCode}).",
-                statusCode: statusCode);
-        }
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null
+        };
 
-        XDocument doc;
         try
         {
-            var settings = new XmlReaderSettings
+            using XmlReader reader = XmlReader.Create(responseStream, settings);
+
+            if (!reader.MoveToContent().Equals(XmlNodeType.Element))
             {
-                DtdProcessing = DtdProcessing.Prohibit,
-                XmlResolver = null
-            };
-            using var stringReader = new StringReader(responseXml);
-            using var xmlReader = XmlReader.Create(stringReader, settings);
-            doc = XDocument.Load(xmlReader);
+                throw new MetadataApiException(
+                    $"Metadata API request failed with empty response (HTTP {(int)statusCode}).",
+                    statusCode: statusCode);
+            }
+
+            int envelopeDepth = reader.Depth;
+            bool foundBody = false;
+            while (reader.Read())
+            {
+                if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == envelopeDepth)
+                {
+                    break;
+                }
+
+                if (reader.NodeType == XmlNodeType.Element
+                    && reader.Depth == envelopeDepth + 1
+                    && string.Equals(reader.LocalName, "Body", StringComparison.Ordinal))
+                {
+                    foundBody = true;
+                    break;
+                }
+            }
+
+            if (!foundBody)
+            {
+                throw new MetadataApiException(
+                    $"Metadata API request failed: SOAP response is missing Envelope/Body (HTTP {(int)statusCode}).",
+                    statusCode: statusCode);
+            }
+
+            if (reader.IsEmptyElement)
+            {
+                if ((int)statusCode >= 400)
+                {
+                    throw new MetadataApiException(
+                        $"Metadata API request failed with HTTP {(int)statusCode}.",
+                        statusCode: statusCode);
+                }
+
+                throw new MetadataApiException(
+                    "Metadata API request failed: SOAP Body contains no response element.",
+                    statusCode: statusCode);
+            }
+
+            int bodyDepth = reader.Depth;
+            bool foundChild = false;
+            while (reader.Read())
+            {
+                if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == bodyDepth)
+                {
+                    break;
+                }
+
+                if (reader.NodeType == XmlNodeType.Element && reader.Depth == bodyDepth + 1)
+                {
+                    foundChild = true;
+                    break;
+                }
+            }
+
+            if (!foundChild)
+            {
+                if ((int)statusCode >= 400)
+                {
+                    throw new MetadataApiException(
+                        $"Metadata API request failed with HTTP {(int)statusCode}.",
+                        statusCode: statusCode);
+                }
+
+                throw new MetadataApiException(
+                    "Metadata API request failed: SOAP Body contains no response element.",
+                    statusCode: statusCode);
+            }
+
+            if (string.Equals(reader.LocalName, "Fault", StringComparison.Ordinal))
+            {
+                using XmlReader faultSub = reader.ReadSubtree();
+                XElement fault = XElement.Load(faultSub);
+                string? faultCode = GetChildText(fault, "faultcode");
+                string? faultString = GetChildText(fault, "faultstring");
+                string safeFaultCode = RedactToken(faultCode, accessToken);
+                string safeFaultString = RedactToken(faultString, accessToken);
+                string message = string.IsNullOrEmpty(safeFaultCode)
+                    ? $"Metadata API request failed: {safeFaultString}"
+                    : $"Metadata API request failed: [{safeFaultCode}] {safeFaultString}";
+
+                throw new MetadataApiException(
+                    message,
+                    faultCode: safeFaultCode,
+                    faultString: safeFaultString,
+                    statusCode: statusCode);
+            }
+
+            if ((int)statusCode >= 400)
+            {
+                throw new MetadataApiException(
+                    $"Metadata API request failed with HTTP {(int)statusCode}.",
+                    statusCode: statusCode);
+            }
+
+            return parseResponse(reader);
         }
         catch (XmlException ex)
         {
@@ -178,51 +302,6 @@ internal sealed class MetadataSoapTransport
                 statusCode: statusCode,
                 innerException: ex);
         }
-
-        XElement? body = doc.Root?.Elements()
-            .FirstOrDefault(e => string.Equals(e.Name.LocalName, "Body", StringComparison.Ordinal));
-        if (body is null)
-        {
-            throw new MetadataApiException(
-                $"Metadata API request failed: SOAP response is missing Envelope/Body (HTTP {(int)statusCode}).",
-                statusCode: statusCode);
-        }
-
-        XElement? fault = body.Elements()
-            .FirstOrDefault(e => string.Equals(e.Name.LocalName, "Fault", StringComparison.Ordinal));
-        if (fault is not null)
-        {
-            string? faultCode = GetChildText(fault, "faultcode");
-            string? faultString = GetChildText(fault, "faultstring");
-            string safeFaultCode = RedactToken(faultCode, accessToken);
-            string safeFaultString = RedactToken(faultString, accessToken);
-            string message = string.IsNullOrEmpty(safeFaultCode)
-                ? $"Metadata API request failed: {safeFaultString}"
-                : $"Metadata API request failed: [{safeFaultCode}] {safeFaultString}";
-
-            throw new MetadataApiException(
-                message,
-                faultCode: safeFaultCode,
-                faultString: safeFaultString,
-                statusCode: statusCode);
-        }
-
-        if ((int)statusCode >= 400)
-        {
-            throw new MetadataApiException(
-                $"Metadata API request failed with HTTP {(int)statusCode}.",
-                statusCode: statusCode);
-        }
-
-        XElement? responseElement = body.Elements().FirstOrDefault();
-        if (responseElement is null)
-        {
-            throw new MetadataApiException(
-                "Metadata API request failed: SOAP Body contains no response element.",
-                statusCode: statusCode);
-        }
-
-        return responseElement;
     }
 
     private static bool IsRetryableStatusCode(HttpStatusCode statusCode) =>

@@ -545,7 +545,7 @@ public sealed class CliUnitTests
     [Fact]
     public async Task Stdio_ClientQuickDeploy_PreservesFaultCodeAndRedactsToken()
     {
-        using var server = new LoopbackHttpServer((_, path, _) =>
+        using var server = new LoopbackHttpServer((_, path, body) =>
         {
             if (path.Contains("/services/data/", StringComparison.Ordinal))
             {
@@ -553,13 +553,17 @@ public sealed class CliUnitTests
                     $$"""[{"errorCode":"INVALID_OPERATION","message":"Cannot quick deploy with {{SecretToken}}"}]""");
             }
 
+            string faultCode = body.Contains("<validationId>soapenv</validationId>", StringComparison.Ordinal)
+                ? "soapenv:Client"
+                : "sf:INVALID_ID_FIELD";
+
             return (500, "text/xml; charset=utf-8",
                 $"""
                 <?xml version="1.0" encoding="UTF-8"?>
                 <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
                   <soapenv:Body>
                     <soapenv:Fault>
-                      <faultcode>INVALID_ID_FIELD</faultcode>
+                      <faultcode>{faultCode}</faultcode>
                       <faultstring>Bad id for session {SecretToken}</faultstring>
                     </soapenv:Fault>
                   </soapenv:Body>
@@ -573,6 +577,12 @@ public sealed class CliUnitTests
             instanceUrl = server.BaseUrl,
             accessToken = SecretToken,
             validationId = "bad"
+        });
+        JsonDocument soapEnvErr = await SendRpcAsync(proc, "err-soapenv", "client.quickDeploy", new
+        {
+            instanceUrl = server.BaseUrl,
+            accessToken = SecretToken,
+            validationId = "soapenv"
         });
         JsonDocument restErr = await SendRpcAsync(proc, "err-rest", "client.quickDeploy", new
         {
@@ -588,6 +598,11 @@ public sealed class CliUnitTests
         JsonElement soapError = soapErr.RootElement.GetProperty("error");
         Assert.Equal("INVALID_ID_FIELD", soapError.GetProperty("errorCode").GetString());
         Assert.DoesNotContain(SecretToken, soapError.GetProperty("error").GetString(), StringComparison.Ordinal);
+
+        Assert.False(soapEnvErr.RootElement.GetProperty("ok").GetBoolean());
+        JsonElement soapEnvError = soapEnvErr.RootElement.GetProperty("error");
+        Assert.Equal("soapenv:Client", soapEnvError.GetProperty("errorCode").GetString());
+        Assert.DoesNotContain(SecretToken, soapEnvError.GetProperty("error").GetString(), StringComparison.Ordinal);
 
         Assert.False(restErr.RootElement.GetProperty("ok").GetBoolean());
         JsonElement restError = restErr.RootElement.GetProperty("error");
@@ -716,6 +731,44 @@ public sealed class CliUnitTests
         using JsonDocument cliDoc = JsonDocument.Parse(stdout);
         Assert.Equal("0AfCANCEL1", cliDoc.RootElement.GetProperty("id").GetString());
         Assert.True(cliDoc.RootElement.GetProperty("done").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Cli_ClientCancelDeploy_NormalizesSfFaultCode()
+    {
+        using var server = new LoopbackHttpServer((_, _, _) =>
+            (500, "text/xml; charset=utf-8",
+                $"""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
+                  <soapenv:Body>
+                    <soapenv:Fault>
+                      <faultcode>sf:UNKNOWN_EXCEPTION</faultcode>
+                      <faultstring>Invalid parameter value for {SecretToken}</faultstring>
+                    </soapenv:Fault>
+                  </soapenv:Body>
+                </soapenv:Envelope>
+                """));
+
+        using var cli = StartCli(
+            [
+                "client", "cancel-deploy",
+                "--deploy-id", "bogus",
+                "--instance-url", server.BaseUrl,
+                "--access-token-env", "TEST_FORCE_SDR_TOKEN"
+            ],
+            new Dictionary<string, string> { ["TEST_FORCE_SDR_TOKEN"] = SecretToken });
+
+        string stdout = await cli.StandardOutput.ReadToEndAsync();
+        string stderr = await cli.StandardError.ReadToEndAsync();
+        await cli.WaitForExitAsync();
+
+        Assert.NotEqual(0, cli.ExitCode);
+        Assert.True(string.IsNullOrEmpty(stdout), stdout);
+
+        using JsonDocument errDoc = JsonDocument.Parse(stderr);
+        Assert.Equal("UNKNOWN_EXCEPTION", errDoc.RootElement.GetProperty("errorCode").GetString());
+        Assert.DoesNotContain(SecretToken, errDoc.RootElement.GetProperty("error").GetString(), StringComparison.Ordinal);
     }
 
     private static string BuildFailedDeployStatusSoap(string deployId) =>

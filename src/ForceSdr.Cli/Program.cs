@@ -62,7 +62,7 @@ catch (InvalidUiBundleConfigException ex)
 }
 catch (MetadataApiException ex)
 {
-    return Fail(ex.Message, nameof(MetadataApiException), 1, ex.FaultCode);
+    return Fail(ex.Message, nameof(MetadataApiException), 1, NormalizeErrorCode(ex.FaultCode));
 }
 catch (Exception ex)
 {
@@ -949,7 +949,7 @@ static async Task<int> RunStdioAsync()
             }
             catch (MetadataApiException ex)
             {
-                WriteRpcError(reqId, ex.Message, ex.GetType().Name, ex.FaultCode);
+                WriteRpcError(reqId, ex.Message, ex.GetType().Name, NormalizeErrorCode(ex.FaultCode));
             }
             catch (Exception ex)
             {
@@ -1806,6 +1806,11 @@ static void WriteRpcOk<T>(string? id, T result, JsonTypeInfo<T> typeInfo)
         Console.Out.Flush();
     }
 }
+
+static string? NormalizeErrorCode(string? faultCode) =>
+    faultCode is not null && faultCode.StartsWith("sf:", StringComparison.Ordinal) && faultCode.Length > 3
+        ? faultCode[3..]
+        : faultCode;
 
 static void WriteRpcError(string? id, string message, string type, string? errorCode = null)
 {

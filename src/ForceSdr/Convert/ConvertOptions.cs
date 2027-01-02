@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using ForceSdr.Collections;
 
 namespace ForceSdr.Convert;
@@ -52,6 +53,12 @@ public sealed class ConvertOutputOptions
     /// (falls back to <see cref="OutputDirectory"/> when omitted).
     /// </summary>
     public string? DefaultDirectory { get; init; }
+
+    /// <summary>
+    /// ZIP compression level when <see cref="Type"/> is <see cref="ConvertOutputType.Zip"/>.
+    /// Defaults to <see cref="System.IO.Compression.CompressionLevel.Optimal"/> for balanced speed and size.
+    /// </summary>
+    public CompressionLevel CompressionLevel { get; init; } = CompressionLevel.Optimal;
 }
 
 /// <summary>

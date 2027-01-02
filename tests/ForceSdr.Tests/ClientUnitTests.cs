@@ -1092,6 +1092,126 @@ public sealed class ClientUnitTests
         Assert.Equal("Bob", item.LastModifiedByName);
     }
 
+    [Fact]
+    public async Task ListMetadataAsync_RunsMultiBatchQueriesConcurrentlyAndPreservesBatchOrder()
+    {
+        int active = 0;
+        var sawConcurrency = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var handler = new RawHttpMessageHandler(async (req, _, ct) =>
+        {
+            string body = await req.Content!.ReadAsStringAsync(ct);
+            int current = Interlocked.Increment(ref active);
+            if (current >= 2)
+            {
+                sawConcurrency.TrySetResult(true);
+            }
+            else
+            {
+                await Task.WhenAny(sawConcurrency.Task, Task.Delay(TimeSpan.FromSeconds(5), ct));
+            }
+
+            XDocument doc = XDocument.Parse(body);
+            string[] types = doc.Descendants()
+                .Where(e => e.Name.LocalName == "type")
+                .Select(e => e.Value)
+                .ToArray();
+
+            var sb = new StringBuilder();
+            sb.Append("""<listMetadataResponse xmlns="http://soap.sforce.com/2006/04/metadata">""");
+            foreach (string t in types)
+            {
+                sb.Append($"""<result><fullName>{t}_Item</fullName><type>{t}</type><fileName>{t}.file</fileName><id>id_{t}</id></result>""");
+            }
+
+            sb.Append("</listMetadataResponse>");
+            return SoapResponse(sb.ToString());
+        });
+
+        using var http = new HttpClient(handler);
+        using var client = new MetadataApiClient(
+            new StaticMetadataConnection(new Uri("https://example.my.salesforce.com"), "TOKEN"),
+            http);
+
+        ListMetadataQuery[] queries = Enumerable.Range(0, 9)
+            .Select(i => new ListMetadataQuery($"Type{i}"))
+            .ToArray();
+
+        IReadOnlyList<FileProperties> items = await client.ListMetadataAsync(queries);
+
+        Assert.True(sawConcurrency.Task.IsCompletedSuccessfully, "Expected >= 2 listMetadata batches to execute concurrently.");
+        Assert.Equal(
+            Enumerable.Range(0, 9).Select(i => $"Type{i}_Item"),
+            items.Select(i => i.FullName));
+    }
+
+    [Fact]
+    public async Task ListMetadataAsync_And_Retrieve_StreamingParser_HandlesNilEmptyAndLargePayloads()
+    {
+        var largeZipPayload = new string('A', 200_000);
+        int call = 0;
+        var handler = new RawHttpMessageHandler((_, _, _) =>
+        {
+            call++;
+            if (call == 1)
+            {
+                return Task.FromResult(SoapResponse("""<listMetadataResponse xmlns="http://soap.sforce.com/2006/04/metadata"/>"""));
+            }
+
+            if (call == 2)
+            {
+                var sb = new StringBuilder();
+                sb.Append("""<listMetadataResponse xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">""");
+                sb.Append("""<result xsi:nil="true"/>""");
+                for (int i = 0; i < 600; i++)
+                {
+                    sb.Append($"""<result><fullName>Cls_{i}</fullName><type>ApexClass</type><fileName>classes/Cls_{i}.cls</fileName><id>01p{i:D5}</id><namespacePrefix xsi:nil="true"/><manageableState>unmanaged</manageableState><lastModifiedByName>User{i}</lastModifiedByName></result>""");
+                }
+
+                sb.Append("</listMetadataResponse>");
+                return Task.FromResult(SoapResponse(sb.ToString()));
+            }
+
+            return Task.FromResult(SoapResponse(
+                $"""
+                <checkRetrieveStatusResponse xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+                  <result>
+                    <id>09S_BIG</id>
+                    <status>Succeeded</status>
+                    <success>true</success>
+                    <done>true</done>
+                    <errorMessage xsi:nil="true"/>
+                    <messages><fileName>package.xml</fileName><problem>Notice</problem></messages>
+                    <fileProperties><fullName>Cls_0</fullName><type>ApexClass</type><fileName>classes/Cls_0.cls</fileName><id>01p0</id><lastModifiedByName>Bob</lastModifiedByName></fileProperties>
+                    <zipFile>{largeZipPayload}</zipFile>
+                  </result>
+                </checkRetrieveStatusResponse>
+                """));
+        });
+
+        using var http = new HttpClient(handler);
+        using var client = new MetadataApiClient(
+            new StaticMetadataConnection(new Uri("https://example.my.salesforce.com"), "TOKEN"),
+            http);
+
+        IReadOnlyList<FileProperties> empty = await client.ListMetadataAsync([new ListMetadataQuery("ApexClass")]);
+        Assert.Empty(empty);
+
+        IReadOnlyList<FileProperties> many = await client.ListMetadataAsync([new ListMetadataQuery("ApexClass")]);
+        Assert.Equal(600, many.Count);
+        Assert.Null(many[0].NamespacePrefix);
+        Assert.Equal("Cls_599", many[599].FullName);
+        Assert.Equal("User599", many[599].LastModifiedByName);
+
+        RetrieveStatus status = await client.CheckRetrieveStatusAsync("09S_BIG", includeZip: true);
+        Assert.True(status.Done);
+        Assert.True(status.Success);
+        Assert.Null(status.ErrorMessage);
+        Assert.Single(status.Messages);
+        Assert.Single(status.FileProperties);
+        Assert.Equal(largeZipPayload.Length, status.ZipBase64!.Length);
+    }
+
     private sealed class RawHttpMessageHandler(Func<HttpRequestMessage, int, CancellationToken, Task<HttpResponseMessage>> responder)
         : HttpMessageHandler
     {

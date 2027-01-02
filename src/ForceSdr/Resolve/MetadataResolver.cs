@@ -21,6 +21,8 @@ public sealed class MetadataResolver
 
     private readonly RegistryAccess _registry;
     private readonly ITreeContainer _tree;
+    private readonly SourceAdapterFactory _adapterFactory;
+    private readonly Dictionary<string, ISourceAdapter> _adapterCache = new(StringComparer.Ordinal);
     private readonly bool _useFsForceIgnore;
     private readonly ForceIgnore? _explicitForceIgnore;
     private readonly HashSet<string> _forceIgnoredPaths = new(StringComparer.Ordinal);
@@ -33,6 +35,7 @@ public sealed class MetadataResolver
     {
         _registry = registry ?? new RegistryAccess();
         _tree = tree ?? new FileSystemTreeContainer();
+        _adapterFactory = new SourceAdapterFactory(_registry, _tree);
         _useFsForceIgnore = useFsForceIgnore;
     }
 
@@ -45,6 +48,7 @@ public sealed class MetadataResolver
 
         _registry = registry ?? new RegistryAccess();
         _tree = tree ?? new FileSystemTreeContainer();
+        _adapterFactory = new SourceAdapterFactory(_registry, _tree);
         _useFsForceIgnore = false;
         _explicitForceIgnore = forceIgnore;
     }
@@ -85,6 +89,7 @@ public sealed class MetadataResolver
 
         _forceIgnore = _explicitForceIgnore
             ?? (_useFsForceIgnore ? ForceIgnore.FindAndCreate(fsPath) : ForceIgnore.Empty);
+        _adapterCache.Clear();
 
         if (_tree.IsDirectory(fsPath) && !ResolveDirectoryAsComponent(fsPath))
         {
@@ -145,8 +150,11 @@ public sealed class MetadataResolver
                         }
                     }
                 }
-                else if (!(_forceIgnore.Denies(fsPath, isDirectory: true)
-                    && MetadataPath.SplitSegments(fsPath).Contains("node_modules", StringComparer.Ordinal)))
+                else if (_forceIgnore.Denies(fsPath, isDirectory: true))
+                {
+                    _forceIgnoredPaths.Add(fsPath);
+                }
+                else
                 {
                     dirQueue.Add(fsPath);
                 }
@@ -225,7 +233,11 @@ public sealed class MetadataResolver
         MetadataType? type = ResolveType(fsPath);
         if (type is not null)
         {
-            ISourceAdapter adapter = new SourceAdapterFactory(_registry, _tree).GetAdapter(type, _forceIgnore);
+            if (!_adapterCache.TryGetValue(type.Id, out ISourceAdapter? adapter))
+            {
+                adapter = _adapterFactory.GetAdapter(type, _forceIgnore);
+                _adapterCache[type.Id] = adapter;
+            }
             bool shouldResolve = isResolvingSource
                 || MetadataPath.ParseMetadataXml(fsPath) is not null
                 || !ParseAsContentMetadataXml(fsPath)

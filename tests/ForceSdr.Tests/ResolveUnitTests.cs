@@ -211,6 +211,57 @@ public sealed class ResolveUnitTests
             component.GetPackageRelativePath(component.Content!, MetadataFormat.Metadata));
     }
 
+    [Fact]
+    public void FileSystemTreeCache_MatchesUncachedExistsAndFind_AndPrunesIgnoredDirsWhileKeepingRemoteMetadata()
+    {
+        string tmp = Path.Combine(Path.GetTempPath(), $"force-sdr-fscache-{Guid.NewGuid():N}");
+        try
+        {
+            string classesDir = Path.Combine(tmp, "force-app", "main", "default", "classes");
+            string skippedDir = Path.Combine(tmp, "force-app", "main", "default", "classes", "skipdir");
+            string remoteDir = Path.Combine(tmp, ".sf", "orgs", "00D000000000001", "remoteMetadata", "classes");
+            Directory.CreateDirectory(skippedDir);
+            Directory.CreateDirectory(remoteDir);
+
+            File.WriteAllText(Path.Combine(tmp, ".forceignore"), "force-app/main/default/classes/skipdir/\n");
+            string keptCls = Path.Combine(classesDir, "Kept.cls");
+            string keptMeta = Path.Combine(classesDir, "Kept.cls-meta.xml");
+            File.WriteAllText(keptCls, "public class Kept {}");
+            File.WriteAllText(keptMeta, "<ApexClass/>");
+            File.WriteAllText(Path.Combine(skippedDir, "Hidden.cls"), "public class Hidden {}");
+            File.WriteAllText(Path.Combine(skippedDir, "Hidden.cls-meta.xml"), "<ApexClass/>");
+            File.WriteAllText(Path.Combine(remoteDir, "Remote.cls"), "public class Remote {}");
+            File.WriteAllText(Path.Combine(remoteDir, "Remote.cls-meta.xml"), "<ApexClass/>");
+
+            var uncached = new FileSystemTreeContainer();
+            var cached = new FileSystemTreeContainer();
+            using (cached.BeginDirectoryCacheScope())
+            {
+                _ = cached.ReadDirectory(classesDir);
+                Assert.Equal(uncached.Exists(keptCls), cached.Exists(keptCls));
+                Assert.Equal(uncached.Exists(Path.Combine(classesDir, "Missing.cls")), cached.Exists(Path.Combine(classesDir, "Missing.cls")));
+                Assert.Equal(uncached.Find(TreeFileType.Content, "Kept", classesDir), cached.Find(TreeFileType.Content, "Kept", classesDir));
+                Assert.Equal(uncached.Find(TreeFileType.MetadataXml, "Kept", classesDir), cached.Find(TreeFileType.MetadataXml, "Kept", classesDir));
+                Assert.Null(cached.Find(TreeFileType.Content, "Missing", classesDir));
+            }
+
+            var resolver = new MetadataResolver(useFsForceIgnore: true);
+            IReadOnlyList<SourceComponent> components = resolver.GetComponentsFromPath(tmp);
+
+            Assert.Contains(components, c => c.FullName == "Kept");
+            Assert.Contains(components, c => c.FullName == "Remote");
+            Assert.DoesNotContain(components, c => c.FullName == "Hidden");
+            Assert.Contains(resolver.ForceIgnoredPaths, p => string.Equals(p, skippedDir, StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(tmp))
+            {
+                Directory.Delete(tmp, recursive: true);
+            }
+        }
+    }
+
     private static void WriteZipEntry(ZipArchive archive, string name, string content)
     {
         ZipArchiveEntry entry = archive.CreateEntry(name);

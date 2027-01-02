@@ -222,7 +222,7 @@ public sealed class MetadataConverter
         {
             foreach ((string entryPath, WriteInfo info) in pending)
             {
-                ZipArchiveEntry entry = archive.CreateEntry(entryPath, CompressionLevel.SmallestSize);
+                ZipArchiveEntry entry = archive.CreateEntry(entryPath, output.CompressionLevel);
                 using Stream target = entry.Open();
                 using Stream source = info.OpenSource();
                 source.CopyTo(target);

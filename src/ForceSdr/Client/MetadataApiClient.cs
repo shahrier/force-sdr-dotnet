@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Net;
+using System.Text;
+using System.Xml;
 using System.Xml.Linq;
 using ForceSdr.Collections;
 using ForceSdr.Convert;
@@ -17,6 +19,7 @@ namespace ForceSdr.Client;
 public sealed class MetadataApiClient : IDisposable
 {
     private const int MaxListMetadataQueriesPerCall = 3;
+    private const int MaxConcurrentListMetadataBatches = 4;
     private const double MinApiVersionForRunRelevantTests = 66.0;
 
     private static readonly XNamespace MetadataNs = MetadataSoapTransport.MetadataNs;
@@ -75,43 +78,92 @@ public sealed class MetadataApiClient : IDisposable
             ? _connection.ApiVersion
             : asOfVersion.Trim();
 
-        var results = new List<FileProperties>();
-
-        for (int offset = 0; offset < queries.Count; offset += MaxListMetadataQueriesPerCall)
+        if (queries.Count <= MaxListMetadataQueriesPerCall)
         {
-            int count = Math.Min(MaxListMetadataQueriesPerCall, queries.Count - offset);
-            var body = new List<XElement>(count + 1);
-
-            for (int i = 0; i < count; i++)
-            {
-                ListMetadataQuery q = queries[offset + i];
-                var qElement = new XElement(MetadataNs + "queries");
-                // WSDL sequence order: folder (optional), then type.
-                if (!string.IsNullOrEmpty(q.Folder))
-                {
-                    qElement.Add(new XElement(MetadataNs + "folder", q.Folder));
-                }
-
-                qElement.Add(new XElement(MetadataNs + "type", q.Type));
-                body.Add(qElement);
-            }
-
-            body.Add(new XElement(MetadataNs + "asOfVersion", effectiveVersion));
-
-            XElement response = await _transport
-                .InvokeAsync("listMetadata", body, _defaultPollingOptions.MaxRetryableErrors, cancellationToken)
+            return await _transport
+                .InvokeAndParseAsync(
+                    "listMetadata",
+                    BuildListMetadataBody(queries, 0, queries.Count, effectiveVersion),
+                    _defaultPollingOptions.MaxRetryableErrors,
+                    ReadListMetadataResponse,
+                    cancellationToken)
                 .ConfigureAwait(false);
+        }
 
-            foreach (XElement resultEl in GetChildren(response, "result"))
+        int batchCount = (queries.Count + MaxListMetadataQueriesPerCall - 1) / MaxListMetadataQueriesPerCall;
+        var batchResults = new List<FileProperties>[batchCount];
+        using var gate = new SemaphoreSlim(MaxConcurrentListMetadataBatches, MaxConcurrentListMetadataBatches);
+        var tasks = new Task[batchCount];
+
+        for (int batchIndex = 0; batchIndex < batchCount; batchIndex++)
+        {
+            int idx = batchIndex;
+            int offset = idx * MaxListMetadataQueriesPerCall;
+            int count = Math.Min(MaxListMetadataQueriesPerCall, queries.Count - offset);
+            List<XElement> body = BuildListMetadataBody(queries, offset, count, effectiveVersion);
+
+            tasks[idx] = Task.Run(async () =>
             {
-                if (!MetadataSoapTransport.IsNilElement(resultEl))
+                await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
                 {
-                    results.Add(ParseFileProperties(resultEl));
+                    batchResults[idx] = await _transport
+                        .InvokeAndParseAsync(
+                            "listMetadata",
+                            body,
+                            _defaultPollingOptions.MaxRetryableErrors,
+                            ReadListMetadataResponse,
+                            cancellationToken)
+                        .ConfigureAwait(false);
                 }
-            }
+                finally
+                {
+                    gate.Release();
+                }
+            }, cancellationToken);
+        }
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+
+        int totalCount = 0;
+        foreach (List<FileProperties> batch in batchResults)
+        {
+            totalCount += batch.Count;
+        }
+
+        var results = new List<FileProperties>(totalCount);
+        foreach (List<FileProperties> batch in batchResults)
+        {
+            results.AddRange(batch);
         }
 
         return results;
+    }
+
+    private static List<XElement> BuildListMetadataBody(
+        IReadOnlyList<ListMetadataQuery> queries,
+        int offset,
+        int count,
+        string effectiveVersion)
+    {
+        var body = new List<XElement>(count + 1);
+
+        for (int i = 0; i < count; i++)
+        {
+            ListMetadataQuery q = queries[offset + i];
+            var qElement = new XElement(MetadataNs + "queries");
+            // WSDL sequence order: folder (optional), then type.
+            if (!string.IsNullOrEmpty(q.Folder))
+            {
+                qElement.Add(new XElement(MetadataNs + "folder", q.Folder));
+            }
+
+            qElement.Add(new XElement(MetadataNs + "type", q.Type));
+            body.Add(qElement);
+        }
+
+        body.Add(new XElement(MetadataNs + "asOfVersion", effectiveVersion));
+        return body;
     }
 
     public async Task<AsyncResult> StartDeployAsync(
@@ -366,11 +418,14 @@ public sealed class MetadataApiClient : IDisposable
             new(MetadataNs + "includeZip", includeZip ? "true" : "false")
         ];
 
-        XElement response = await _transport
-            .InvokeAsync("checkRetrieveStatus", body, _defaultPollingOptions.MaxRetryableErrors, cancellationToken)
+        return await _transport
+            .InvokeAndParseAsync(
+                "checkRetrieveStatus",
+                body,
+                _defaultPollingOptions.MaxRetryableErrors,
+                ReadRetrieveStatusResponse,
+                cancellationToken)
             .ConfigureAwait(false);
-
-        return ParseRetrieveStatus(GetRequiredChild(response, "result"));
     }
 
     public async Task<RetrieveOperationResult> RetrieveAsync(
@@ -680,67 +735,402 @@ public sealed class MetadataApiClient : IDisposable
             Message: GetString(el, "message"),
             StatusCode: GetString(el, "statusCode"));
 
-    private static FileProperties ParseFileProperties(XElement el) =>
-        new(
-            CreatedById: GetString(el, "createdById") ?? string.Empty,
-            CreatedByName: GetString(el, "createdByName") ?? string.Empty,
-            CreatedDate: GetString(el, "createdDate") ?? string.Empty,
-            FileName: GetString(el, "fileName") ?? string.Empty,
-            FullName: GetString(el, "fullName") ?? string.Empty,
-            Id: GetString(el, "id") ?? string.Empty,
-            LastModifiedById: GetString(el, "lastModifiedById") ?? string.Empty,
-            LastModifiedByName: GetString(el, "lastModifiedByName") ?? string.Empty,
-            LastModifiedDate: GetString(el, "lastModifiedDate") ?? string.Empty,
-            ManageableState: GetString(el, "manageableState"),
-            NamespacePrefix: GetString(el, "namespacePrefix"),
-            Type: GetString(el, "type") ?? string.Empty);
+    private static List<FileProperties> ReadListMetadataResponse(XmlReader reader)
+    {
+        var results = new List<FileProperties>();
+        if (reader.IsEmptyElement)
+        {
+            return results;
+        }
+
+        int responseDepth = reader.Depth;
+        while (reader.Read())
+        {
+            if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == responseDepth)
+            {
+                break;
+            }
+
+            if (reader.NodeType == XmlNodeType.Element
+                && reader.Depth == responseDepth + 1
+                && string.Equals(reader.LocalName, "result", StringComparison.Ordinal))
+            {
+                if (!MetadataSoapTransport.IsNilAttribute(reader) && !reader.IsEmptyElement)
+                {
+                    results.Add(ReadFileProperties(reader));
+                }
+                else if (!reader.IsEmptyElement)
+                {
+                    SkipElement(reader);
+                }
+            }
+        }
+
+        return results;
+    }
+
+    private static FileProperties ReadFileProperties(XmlReader reader)
+    {
+        string createdById = string.Empty;
+        string createdByName = string.Empty;
+        string createdDate = string.Empty;
+        string fileName = string.Empty;
+        string fullName = string.Empty;
+        string id = string.Empty;
+        string lastModifiedById = string.Empty;
+        string lastModifiedByName = string.Empty;
+        string lastModifiedDate = string.Empty;
+        string? manageableState = null;
+        string? namespacePrefix = null;
+        string type = string.Empty;
+
+        int depth = reader.Depth;
+        while (reader.Read())
+        {
+            if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth)
+            {
+                break;
+            }
+
+            if (reader.NodeType != XmlNodeType.Element || reader.Depth != depth + 1)
+            {
+                continue;
+            }
+
+            switch (reader.LocalName)
+            {
+                case "createdById": createdById = ReadLeafElementValue(reader) ?? string.Empty; break;
+                case "createdByName": createdByName = ReadLeafElementValue(reader) ?? string.Empty; break;
+                case "createdDate": createdDate = ReadLeafElementValue(reader) ?? string.Empty; break;
+                case "fileName": fileName = ReadLeafElementValue(reader) ?? string.Empty; break;
+                case "fullName": fullName = ReadLeafElementValue(reader) ?? string.Empty; break;
+                case "id": id = ReadLeafElementValue(reader) ?? string.Empty; break;
+                case "lastModifiedById": lastModifiedById = ReadLeafElementValue(reader) ?? string.Empty; break;
+                case "lastModifiedByName": lastModifiedByName = ReadLeafElementValue(reader) ?? string.Empty; break;
+                case "lastModifiedDate": lastModifiedDate = ReadLeafElementValue(reader) ?? string.Empty; break;
+                case "manageableState": manageableState = ReadLeafElementValue(reader); break;
+                case "namespacePrefix": namespacePrefix = ReadLeafElementValue(reader); break;
+                case "type": type = ReadLeafElementValue(reader) ?? string.Empty; break;
+                default: SkipElement(reader); break;
+            }
+        }
+
+        return new FileProperties(
+            CreatedById: createdById,
+            CreatedByName: createdByName,
+            CreatedDate: createdDate,
+            FileName: fileName,
+            FullName: fullName,
+            Id: id,
+            LastModifiedById: lastModifiedById,
+            LastModifiedByName: lastModifiedByName,
+            LastModifiedDate: lastModifiedDate,
+            ManageableState: manageableState,
+            NamespacePrefix: namespacePrefix,
+            Type: type);
+    }
+
+    private static RetrieveStatus ReadRetrieveStatusResponse(XmlReader reader)
+    {
+        if (!reader.IsEmptyElement)
+        {
+            int responseDepth = reader.Depth;
+            while (reader.Read())
+            {
+                if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == responseDepth)
+                {
+                    break;
+                }
+
+                if (reader.NodeType == XmlNodeType.Element
+                    && reader.Depth == responseDepth + 1
+                    && string.Equals(reader.LocalName, "result", StringComparison.Ordinal))
+                {
+                    if (MetadataSoapTransport.IsNilAttribute(reader))
+                    {
+                        break;
+                    }
+
+                    return ReadRetrieveStatus(reader);
+                }
+            }
+        }
+
+        throw new MetadataApiException("SOAP response is missing expected element 'result'.");
+    }
+
+    private static RetrieveStatus ReadRetrieveStatus(XmlReader reader)
+    {
+        string id = string.Empty;
+        RequestStatus status = RequestStatus.Pending;
+        bool success = false;
+        bool done = false;
+        string? errorMessage = null;
+        string? errorStatusCode = null;
+        var props = new List<FileProperties>();
+        var messages = new List<RetrieveMessage>();
+        string? zipBase64 = null;
+
+        if (!reader.IsEmptyElement)
+        {
+            int depth = reader.Depth;
+            while (reader.Read())
+            {
+                if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth)
+                {
+                    break;
+                }
+
+                if (reader.NodeType != XmlNodeType.Element || reader.Depth != depth + 1)
+                {
+                    continue;
+                }
+
+                switch (reader.LocalName)
+                {
+                    case "id": id = ReadLeafElementValue(reader) ?? string.Empty; break;
+                    case "status": status = ParseRequestStatus(ReadLeafElementValue(reader)); break;
+                    case "success": success = ParseBool(ReadLeafElementValue(reader)); break;
+                    case "done": done = ParseBool(ReadLeafElementValue(reader)); break;
+                    case "errorMessage": errorMessage = ReadLeafElementValue(reader); break;
+                    case "errorStatusCode": errorStatusCode = ReadLeafElementValue(reader); break;
+                    case "fileProperties":
+                        if (!MetadataSoapTransport.IsNilAttribute(reader) && !reader.IsEmptyElement)
+                        {
+                            props.Add(ReadFileProperties(reader));
+                        }
+                        else if (!reader.IsEmptyElement)
+                        {
+                            SkipElement(reader);
+                        }
+                        break;
+                    case "messages":
+                        if (!MetadataSoapTransport.IsNilAttribute(reader) && !reader.IsEmptyElement)
+                        {
+                            messages.Add(ReadRetrieveMessage(reader));
+                        }
+                        else if (!reader.IsEmptyElement)
+                        {
+                            SkipElement(reader);
+                        }
+                        break;
+                    case "zipFile": zipBase64 = ReadLeafElementValue(reader); break;
+                    default: SkipElement(reader); break;
+                }
+            }
+        }
+
+        return new RetrieveStatus(
+            Id: id,
+            Status: status,
+            Success: success,
+            Done: done,
+            ErrorMessage: errorMessage,
+            ErrorStatusCode: errorStatusCode,
+            FileProperties: props,
+            Messages: messages,
+            ZipBase64: zipBase64);
+    }
+
+    private static RetrieveMessage ReadRetrieveMessage(XmlReader reader)
+    {
+        string fileName = string.Empty;
+        string problem = string.Empty;
+
+        int depth = reader.Depth;
+        while (reader.Read())
+        {
+            if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth)
+            {
+                break;
+            }
+
+            if (reader.NodeType != XmlNodeType.Element || reader.Depth != depth + 1)
+            {
+                continue;
+            }
+
+            switch (reader.LocalName)
+            {
+                case "fileName": fileName = ReadLeafElementValue(reader) ?? string.Empty; break;
+                case "problem": problem = ReadLeafElementValue(reader) ?? string.Empty; break;
+                default: SkipElement(reader); break;
+            }
+        }
+
+        return new RetrieveMessage(fileName, problem);
+    }
+
+    private static string? ReadLeafElementValue(XmlReader reader)
+    {
+        bool isNil = MetadataSoapTransport.IsNilAttribute(reader);
+        if (reader.IsEmptyElement)
+        {
+            return isNil ? null : string.Empty;
+        }
+
+        int leafDepth = reader.Depth;
+        string? first = null;
+        StringBuilder? sb = null;
+
+        while (reader.Read())
+        {
+            if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == leafDepth)
+            {
+                break;
+            }
+
+            if (isNil)
+            {
+                continue;
+            }
+
+            if (reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
+            {
+                string chunk = reader.Value;
+                if (first is null)
+                {
+                    first = chunk;
+                }
+                else
+                {
+                    sb ??= new StringBuilder(first.Length + chunk.Length).Append(first);
+                    sb.Append(chunk);
+                }
+            }
+        }
+
+        if (isNil)
+        {
+            return null;
+        }
+
+        return sb is not null ? sb.ToString() : (first ?? string.Empty);
+    }
+
+    private static void SkipElement(XmlReader reader)
+    {
+        if (reader.IsEmptyElement)
+        {
+            return;
+        }
+
+        int depth = reader.Depth;
+        while (reader.Read())
+        {
+            if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth)
+            {
+                return;
+            }
+        }
+    }
 
     private static DeployStatus ParseDeployStatus(XElement el)
     {
-        XElement? detailsEl = GetChild(el, "details");
-        DeployDetails? details = detailsEl is null ? null : ParseDeployDetails(detailsEl);
+        string id = string.Empty;
+        RequestStatus status = RequestStatus.Pending;
+        bool success = false;
+        bool done = false;
+        bool checkOnly = false;
+        string createdBy = string.Empty;
+        string createdByName = string.Empty;
+        string createdDate = string.Empty;
+        string? completedDate = null;
+        string? lastModifiedDate = null;
+        string? startDate = null;
+        string? stateDetail = null;
+        string? canceledBy = null;
+        string? canceledByName = null;
+        string? errorMessage = null;
+        string? errorStatusCode = null;
+        bool ignoreWarnings = false;
+        bool rollbackOnError = false;
+        bool runTestsEnabled = false;
+        int numberComponentErrors = 0;
+        int numberComponentsDeployed = 0;
+        int numberComponentsTotal = 0;
+        int numberTestErrors = 0;
+        int numberTestsCompleted = 0;
+        int numberTestsTotal = 0;
+        DeployDetails? details = null;
+        var notifications = new List<DeployNotification>();
+        var extensions = new List<DeployExtensionResult>();
 
-        var notifications = GetChildren(el, "notifications")
-            .Where(n => !MetadataSoapTransport.IsNilElement(n))
-            .Select(n => new DeployNotification(
-                MessageCode: GetString(n, "messageCode") ?? string.Empty,
-                MessageText: GetString(n, "messageText") ?? string.Empty))
-            .ToList();
+        foreach (XElement child in el.Elements())
+        {
+            if (MetadataSoapTransport.IsNilElement(child))
+            {
+                continue;
+            }
 
-        var extensions = GetChildren(el, "deployExtensionResults")
-            .Where(x => !MetadataSoapTransport.IsNilElement(x))
-            .Select(x => new DeployExtensionResult(
-                Type: GetString(x, "type") ?? string.Empty,
-                Status: GetString(x, "status") ?? string.Empty,
-                Message: GetString(x, "message")))
-            .ToList();
+            switch (child.Name.LocalName)
+            {
+                case "id": id = child.Value; break;
+                case "status": status = ParseRequestStatus(child.Value); break;
+                case "success": success = ParseBool(child.Value); break;
+                case "done": done = ParseBool(child.Value); break;
+                case "checkOnly": checkOnly = ParseBool(child.Value); break;
+                case "createdBy": createdBy = child.Value; break;
+                case "createdByName": createdByName = child.Value; break;
+                case "createdDate": createdDate = child.Value; break;
+                case "completedDate": completedDate = child.Value; break;
+                case "lastModifiedDate": lastModifiedDate = child.Value; break;
+                case "startDate": startDate = child.Value; break;
+                case "stateDetail": stateDetail = child.Value; break;
+                case "canceledBy": canceledBy = child.Value; break;
+                case "canceledByName": canceledByName = child.Value; break;
+                case "errorMessage": errorMessage = child.Value; break;
+                case "errorStatusCode": errorStatusCode = child.Value; break;
+                case "ignoreWarnings": ignoreWarnings = ParseBool(child.Value); break;
+                case "rollbackOnError": rollbackOnError = ParseBool(child.Value); break;
+                case "runTestsEnabled": runTestsEnabled = ParseBool(child.Value); break;
+                case "numberComponentErrors": numberComponentErrors = ParseInt(child.Value); break;
+                case "numberComponentsDeployed": numberComponentsDeployed = ParseInt(child.Value); break;
+                case "numberComponentsTotal": numberComponentsTotal = ParseInt(child.Value); break;
+                case "numberTestErrors": numberTestErrors = ParseInt(child.Value); break;
+                case "numberTestsCompleted": numberTestsCompleted = ParseInt(child.Value); break;
+                case "numberTestsTotal": numberTestsTotal = ParseInt(child.Value); break;
+                case "details": details = ParseDeployDetails(child); break;
+                case "notifications":
+                    notifications.Add(new DeployNotification(
+                        MessageCode: GetString(child, "messageCode") ?? string.Empty,
+                        MessageText: GetString(child, "messageText") ?? string.Empty));
+                    break;
+                case "deployExtensionResults":
+                    extensions.Add(new DeployExtensionResult(
+                        Type: GetString(child, "type") ?? string.Empty,
+                        Status: GetString(child, "status") ?? string.Empty,
+                        Message: GetString(child, "message")));
+                    break;
+            }
+        }
 
         return new DeployStatus(
-            Id: GetString(el, "id") ?? string.Empty,
-            Status: ParseRequestStatus(GetString(el, "status")),
-            Success: GetBool(el, "success"),
-            Done: GetBool(el, "done"),
-            CheckOnly: GetBool(el, "checkOnly"),
-            CreatedBy: GetString(el, "createdBy") ?? string.Empty,
-            CreatedByName: GetString(el, "createdByName") ?? string.Empty,
-            CreatedDate: GetString(el, "createdDate") ?? string.Empty,
-            CompletedDate: GetString(el, "completedDate"),
-            LastModifiedDate: GetString(el, "lastModifiedDate"),
-            StartDate: GetString(el, "startDate"),
-            StateDetail: GetString(el, "stateDetail"),
-            CanceledBy: GetString(el, "canceledBy"),
-            CanceledByName: GetString(el, "canceledByName"),
-            ErrorMessage: GetString(el, "errorMessage"),
-            ErrorStatusCode: GetString(el, "errorStatusCode"),
-            IgnoreWarnings: GetBool(el, "ignoreWarnings"),
-            RollbackOnError: GetBool(el, "rollbackOnError"),
-            RunTestsEnabled: GetBool(el, "runTestsEnabled"),
-            NumberComponentErrors: GetInt(el, "numberComponentErrors"),
-            NumberComponentsDeployed: GetInt(el, "numberComponentsDeployed"),
-            NumberComponentsTotal: GetInt(el, "numberComponentsTotal"),
-            NumberTestErrors: GetInt(el, "numberTestErrors"),
-            NumberTestsCompleted: GetInt(el, "numberTestsCompleted"),
-            NumberTestsTotal: GetInt(el, "numberTestsTotal"),
+            Id: id,
+            Status: status,
+            Success: success,
+            Done: done,
+            CheckOnly: checkOnly,
+            CreatedBy: createdBy,
+            CreatedByName: createdByName,
+            CreatedDate: createdDate,
+            CompletedDate: completedDate,
+            LastModifiedDate: lastModifiedDate,
+            StartDate: startDate,
+            StateDetail: stateDetail,
+            CanceledBy: canceledBy,
+            CanceledByName: canceledByName,
+            ErrorMessage: errorMessage,
+            ErrorStatusCode: errorStatusCode,
+            IgnoreWarnings: ignoreWarnings,
+            RollbackOnError: rollbackOnError,
+            RunTestsEnabled: runTestsEnabled,
+            NumberComponentErrors: numberComponentErrors,
+            NumberComponentsDeployed: numberComponentsDeployed,
+            NumberComponentsTotal: numberComponentsTotal,
+            NumberTestErrors: numberTestErrors,
+            NumberTestsCompleted: numberTestsCompleted,
+            NumberTestsTotal: numberTestsTotal,
             Details: details,
             Notifications: notifications,
             DeployExtensionResults: extensions);
@@ -748,156 +1138,321 @@ public sealed class MetadataApiClient : IDisposable
 
     private static DeployDetails ParseDeployDetails(XElement el)
     {
-        var failures = GetChildren(el, "componentFailures")
-            .Where(m => !MetadataSoapTransport.IsNilElement(m))
-            .Select(ParseDeployMessage)
-            .ToList();
+        var failures = new List<DeployMessage>();
+        var successes = new List<DeployMessage>();
+        RunTestResult? runTestResult = null;
 
-        var successes = GetChildren(el, "componentSuccesses")
-            .Where(m => !MetadataSoapTransport.IsNilElement(m))
-            .Select(ParseDeployMessage)
-            .ToList();
+        foreach (XElement child in el.Elements())
+        {
+            if (MetadataSoapTransport.IsNilElement(child))
+            {
+                continue;
+            }
 
-        XElement? runTestEl = GetChild(el, "runTestResult");
-        RunTestResult? runTestResult = runTestEl is null ? null : ParseRunTestResult(runTestEl);
+            switch (child.Name.LocalName)
+            {
+                case "componentFailures": failures.Add(ParseDeployMessage(child)); break;
+                case "componentSuccesses": successes.Add(ParseDeployMessage(child)); break;
+                case "runTestResult": runTestResult = ParseRunTestResult(child); break;
+            }
+        }
 
         return new DeployDetails(failures, successes, runTestResult);
     }
 
-    private static DeployMessage ParseDeployMessage(XElement el) =>
-        new(
-            Changed: GetBool(el, "changed"),
-            ColumnNumber: GetNullableInt(el, "columnNumber"),
-            ComponentType: GetString(el, "componentType"),
-            Created: GetBool(el, "created"),
-            CreatedDate: GetString(el, "createdDate") ?? string.Empty,
-            Deleted: GetBool(el, "deleted"),
-            FileName: GetString(el, "fileName") ?? string.Empty,
-            FullName: GetString(el, "fullName") ?? string.Empty,
-            Id: GetString(el, "id"),
-            LineNumber: GetNullableInt(el, "lineNumber"),
-            Problem: GetString(el, "problem"),
-            ProblemType: GetString(el, "problemType"),
-            Success: GetBool(el, "success"));
+    private static DeployMessage ParseDeployMessage(XElement el)
+    {
+        bool changed = false;
+        int? columnNumber = null;
+        string? componentType = null;
+        bool created = false;
+        string createdDate = string.Empty;
+        bool deleted = false;
+        string fileName = string.Empty;
+        string fullName = string.Empty;
+        string? id = null;
+        int? lineNumber = null;
+        string? problem = null;
+        string? problemType = null;
+        bool success = false;
+
+        foreach (XElement child in el.Elements())
+        {
+            if (MetadataSoapTransport.IsNilElement(child))
+            {
+                continue;
+            }
+
+            switch (child.Name.LocalName)
+            {
+                case "changed": changed = ParseBool(child.Value); break;
+                case "columnNumber": columnNumber = ParseNullableInt(child.Value); break;
+                case "componentType": componentType = child.Value; break;
+                case "created": created = ParseBool(child.Value); break;
+                case "createdDate": createdDate = child.Value; break;
+                case "deleted": deleted = ParseBool(child.Value); break;
+                case "fileName": fileName = child.Value; break;
+                case "fullName": fullName = child.Value; break;
+                case "id": id = child.Value; break;
+                case "lineNumber": lineNumber = ParseNullableInt(child.Value); break;
+                case "problem": problem = child.Value; break;
+                case "problemType": problemType = child.Value; break;
+                case "success": success = ParseBool(child.Value); break;
+            }
+        }
+
+        return new DeployMessage(
+            Changed: changed,
+            ColumnNumber: columnNumber,
+            ComponentType: componentType,
+            Created: created,
+            CreatedDate: createdDate,
+            Deleted: deleted,
+            FileName: fileName,
+            FullName: fullName,
+            Id: id,
+            LineNumber: lineNumber,
+            Problem: problem,
+            ProblemType: problemType,
+            Success: success);
+    }
 
     private static RunTestResult ParseRunTestResult(XElement el)
     {
-        var coverage = GetChildren(el, "codeCoverage")
-            .Where(c => !MetadataSoapTransport.IsNilElement(c))
-            .Select(c => new CodeCoverageResult(
-                Id: GetString(c, "id") ?? string.Empty,
-                LocationsNotCovered: GetChildren(c, "locationsNotCovered")
-                    .Where(l => !MetadataSoapTransport.IsNilElement(l))
-                    .Select(l => new CodeLocation(
-                        Column: GetInt(l, "column"),
-                        Line: GetInt(l, "line"),
-                        NumExecutions: GetInt(l, "numExecutions"),
-                        Time: GetDouble(l, "time")))
-                    .ToList(),
-                Name: GetString(c, "name") ?? string.Empty,
-                Namespace: GetString(c, "namespace"),
-                NumLocations: GetInt(c, "numLocations"),
-                NumLocationsNotCovered: GetInt(c, "numLocationsNotCovered"),
-                Type: GetString(c, "type") ?? string.Empty))
-            .ToList();
+        string? apexLogId = null;
+        var coverage = new List<CodeCoverageResult>();
+        var coverageWarnings = new List<CodeCoverageWarning>();
+        var failures = new List<RunTestFailure>();
+        var flowCoverage = new List<FlowCoverageResult>();
+        var flowWarnings = new List<FlowCoverageWarning>();
+        int numFailures = 0;
+        int numTestsRun = 0;
+        var successes = new List<RunTestSuccess>();
+        double totalTime = 0.0;
 
-        var coverageWarnings = GetChildren(el, "codeCoverageWarnings")
-            .Where(w => !MetadataSoapTransport.IsNilElement(w))
-            .Select(w => new CodeCoverageWarning(
-                Id: GetString(w, "id") ?? string.Empty,
-                Message: GetString(w, "message") ?? string.Empty,
-                Name: GetString(w, "name"),
-                Namespace: GetString(w, "namespace")))
-            .ToList();
+        foreach (XElement child in el.Elements())
+        {
+            if (MetadataSoapTransport.IsNilElement(child))
+            {
+                continue;
+            }
 
-        var failures = GetChildren(el, "failures")
-            .Where(f => !MetadataSoapTransport.IsNilElement(f))
-            .Select(f => new RunTestFailure(
-                Id: GetString(f, "id") ?? string.Empty,
-                Message: GetString(f, "message") ?? string.Empty,
-                MethodName: GetString(f, "methodName"),
-                Name: GetString(f, "name") ?? string.Empty,
-                Namespace: GetString(f, "namespace"),
-                PackageName: GetString(f, "packageName") ?? string.Empty,
-                SeeAllData: GetNullableBool(f, "seeAllData"),
-                StackTrace: GetString(f, "stackTrace"),
-                Time: GetDouble(f, "time"),
-                Type: GetString(f, "type") ?? string.Empty))
-            .ToList();
-
-        var flowCoverage = GetChildren(el, "flowCoverage")
-            .Where(f => !MetadataSoapTransport.IsNilElement(f))
-            .Select(f => new FlowCoverageResult(
-                ElementsNotCovered: GetChildren(f, "elementsNotCovered")
-                    .Where(e => !MetadataSoapTransport.IsNilElement(e))
-                    .Select(e => e.Value)
-                    .ToList(),
-                FlowId: GetString(f, "flowId") ?? string.Empty,
-                FlowName: GetString(f, "flowName") ?? string.Empty,
-                FlowNamespace: GetString(f, "flowNamespace"),
-                NumElements: GetInt(f, "numElements"),
-                NumElementsNotCovered: GetInt(f, "numElementsNotCovered"),
-                ProcessType: GetString(f, "processType") ?? string.Empty))
-            .ToList();
-
-        var flowWarnings = GetChildren(el, "flowCoverageWarnings")
-            .Where(w => !MetadataSoapTransport.IsNilElement(w))
-            .Select(w => new FlowCoverageWarning(
-                FlowId: GetString(w, "flowId"),
-                FlowName: GetString(w, "flowName"),
-                FlowNamespace: GetString(w, "flowNamespace"),
-                Message: GetString(w, "message") ?? string.Empty))
-            .ToList();
-
-        var successes = GetChildren(el, "successes")
-            .Where(s => !MetadataSoapTransport.IsNilElement(s))
-            .Select(s => new RunTestSuccess(
-                Id: GetString(s, "id") ?? string.Empty,
-                MethodName: GetString(s, "methodName") ?? string.Empty,
-                Name: GetString(s, "name") ?? string.Empty,
-                Namespace: GetString(s, "namespace"),
-                SeeAllData: GetNullableBool(s, "seeAllData"),
-                Time: GetDouble(s, "time")))
-            .ToList();
+            switch (child.Name.LocalName)
+            {
+                case "apexLogId": apexLogId = child.Value; break;
+                case "numFailures": numFailures = ParseInt(child.Value); break;
+                case "numTestsRun": numTestsRun = ParseInt(child.Value); break;
+                case "totalTime": totalTime = ParseDouble(child.Value); break;
+                case "codeCoverage":
+                    coverage.Add(ParseCodeCoverage(child));
+                    break;
+                case "codeCoverageWarnings":
+                    coverageWarnings.Add(new CodeCoverageWarning(
+                        Id: GetString(child, "id") ?? string.Empty,
+                        Message: GetString(child, "message") ?? string.Empty,
+                        Name: GetString(child, "name"),
+                        Namespace: GetString(child, "namespace")));
+                    break;
+                case "failures":
+                    failures.Add(ParseRunTestFailure(child));
+                    break;
+                case "flowCoverage":
+                    flowCoverage.Add(ParseFlowCoverage(child));
+                    break;
+                case "flowCoverageWarnings":
+                    flowWarnings.Add(new FlowCoverageWarning(
+                        FlowId: GetString(child, "flowId"),
+                        FlowName: GetString(child, "flowName"),
+                        FlowNamespace: GetString(child, "flowNamespace"),
+                        Message: GetString(child, "message") ?? string.Empty));
+                    break;
+                case "successes":
+                    successes.Add(ParseRunTestSuccess(child));
+                    break;
+            }
+        }
 
         return new RunTestResult(
-            ApexLogId: GetString(el, "apexLogId"),
+            ApexLogId: apexLogId,
             CodeCoverage: coverage,
             CodeCoverageWarnings: coverageWarnings,
             Failures: failures,
             FlowCoverage: flowCoverage,
             FlowCoverageWarnings: flowWarnings,
-            NumFailures: GetInt(el, "numFailures"),
-            NumTestsRun: GetInt(el, "numTestsRun"),
+            NumFailures: numFailures,
+            NumTestsRun: numTestsRun,
             Successes: successes,
-            TotalTime: GetDouble(el, "totalTime"));
+            TotalTime: totalTime);
     }
 
-    private static RetrieveStatus ParseRetrieveStatus(XElement el)
+    private static CodeCoverageResult ParseCodeCoverage(XElement el)
     {
-        var props = GetChildren(el, "fileProperties")
-            .Where(p => !MetadataSoapTransport.IsNilElement(p))
-            .Select(ParseFileProperties)
-            .ToList();
+        string id = string.Empty;
+        var locations = new List<CodeLocation>();
+        string name = string.Empty;
+        string? ns = null;
+        int numLocations = 0;
+        int numLocationsNotCovered = 0;
+        string type = string.Empty;
 
-        var messages = GetChildren(el, "messages")
-            .Where(m => !MetadataSoapTransport.IsNilElement(m))
-            .Select(m => new RetrieveMessage(
-                FileName: GetString(m, "fileName") ?? string.Empty,
-                Problem: GetString(m, "problem") ?? string.Empty))
-            .ToList();
+        foreach (XElement child in el.Elements())
+        {
+            if (MetadataSoapTransport.IsNilElement(child))
+            {
+                continue;
+            }
 
-        return new RetrieveStatus(
-            Id: GetString(el, "id") ?? string.Empty,
-            Status: ParseRequestStatus(GetString(el, "status")),
-            Success: GetBool(el, "success"),
-            Done: GetBool(el, "done"),
-            ErrorMessage: GetString(el, "errorMessage"),
-            ErrorStatusCode: GetString(el, "errorStatusCode"),
-            FileProperties: props,
-            Messages: messages,
-            ZipBase64: GetString(el, "zipFile"));
+            switch (child.Name.LocalName)
+            {
+                case "id": id = child.Value; break;
+                case "name": name = child.Value; break;
+                case "namespace": ns = child.Value; break;
+                case "numLocations": numLocations = ParseInt(child.Value); break;
+                case "numLocationsNotCovered": numLocationsNotCovered = ParseInt(child.Value); break;
+                case "type": type = child.Value; break;
+                case "locationsNotCovered":
+                    int col = 0;
+                    int line = 0;
+                    int numExec = 0;
+                    double time = 0.0;
+                    foreach (XElement lc in child.Elements())
+                    {
+                        if (MetadataSoapTransport.IsNilElement(lc))
+                        {
+                            continue;
+                        }
+
+                        switch (lc.Name.LocalName)
+                        {
+                            case "column": col = ParseInt(lc.Value); break;
+                            case "line": line = ParseInt(lc.Value); break;
+                            case "numExecutions": numExec = ParseInt(lc.Value); break;
+                            case "time": time = ParseDouble(lc.Value); break;
+                        }
+                    }
+
+                    locations.Add(new CodeLocation(col, line, numExec, time));
+                    break;
+            }
+        }
+
+        return new CodeCoverageResult(id, locations, name, ns, numLocations, numLocationsNotCovered, type);
     }
+
+    private static RunTestFailure ParseRunTestFailure(XElement el)
+    {
+        string id = string.Empty;
+        string message = string.Empty;
+        string? methodName = null;
+        string name = string.Empty;
+        string? ns = null;
+        string packageName = string.Empty;
+        bool? seeAllData = null;
+        string? stackTrace = null;
+        double time = 0.0;
+        string type = string.Empty;
+
+        foreach (XElement child in el.Elements())
+        {
+            if (MetadataSoapTransport.IsNilElement(child))
+            {
+                continue;
+            }
+
+            switch (child.Name.LocalName)
+            {
+                case "id": id = child.Value; break;
+                case "message": message = child.Value; break;
+                case "methodName": methodName = child.Value; break;
+                case "name": name = child.Value; break;
+                case "namespace": ns = child.Value; break;
+                case "packageName": packageName = child.Value; break;
+                case "seeAllData": seeAllData = ParseNullableBool(child.Value); break;
+                case "stackTrace": stackTrace = child.Value; break;
+                case "time": time = ParseDouble(child.Value); break;
+                case "type": type = child.Value; break;
+            }
+        }
+
+        return new RunTestFailure(id, message, methodName, name, ns, packageName, seeAllData, stackTrace, time, type);
+    }
+
+    private static FlowCoverageResult ParseFlowCoverage(XElement el)
+    {
+        var uncovered = new List<string>();
+        string flowId = string.Empty;
+        string flowName = string.Empty;
+        string? flowNamespace = null;
+        int numElements = 0;
+        int numElementsNotCovered = 0;
+        string processType = string.Empty;
+
+        foreach (XElement child in el.Elements())
+        {
+            if (MetadataSoapTransport.IsNilElement(child))
+            {
+                continue;
+            }
+
+            switch (child.Name.LocalName)
+            {
+                case "elementsNotCovered": uncovered.Add(child.Value); break;
+                case "flowId": flowId = child.Value; break;
+                case "flowName": flowName = child.Value; break;
+                case "flowNamespace": flowNamespace = child.Value; break;
+                case "numElements": numElements = ParseInt(child.Value); break;
+                case "numElementsNotCovered": numElementsNotCovered = ParseInt(child.Value); break;
+                case "processType": processType = child.Value; break;
+            }
+        }
+
+        return new FlowCoverageResult(uncovered, flowId, flowName, flowNamespace, numElements, numElementsNotCovered, processType);
+    }
+
+    private static RunTestSuccess ParseRunTestSuccess(XElement el)
+    {
+        string id = string.Empty;
+        string methodName = string.Empty;
+        string name = string.Empty;
+        string? ns = null;
+        bool? seeAllData = null;
+        double time = 0.0;
+
+        foreach (XElement child in el.Elements())
+        {
+            if (MetadataSoapTransport.IsNilElement(child))
+            {
+                continue;
+            }
+
+            switch (child.Name.LocalName)
+            {
+                case "id": id = child.Value; break;
+                case "methodName": methodName = child.Value; break;
+                case "name": name = child.Value; break;
+                case "namespace": ns = child.Value; break;
+                case "seeAllData": seeAllData = ParseNullableBool(child.Value); break;
+                case "time": time = ParseDouble(child.Value); break;
+            }
+        }
+
+        return new RunTestSuccess(id, methodName, name, ns, seeAllData, time);
+    }
+
+    private static bool ParseBool(string? value) =>
+        bool.TryParse(value, out bool val) && val;
+
+    private static bool? ParseNullableBool(string? value) =>
+        bool.TryParse(value, out bool val) ? val : null;
+
+    private static int ParseInt(string? value) =>
+        int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int val) ? val : 0;
+
+    private static int? ParseNullableInt(string? value) =>
+        int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int val) ? val : null;
+
+    private static double ParseDouble(string? value) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double val) ? val : 0.0;
 
     private static RequestStatus ParseRequestStatus(string? value) =>
         Enum.TryParse(value, ignoreCase: true, out RequestStatus parsed)
@@ -915,29 +1470,8 @@ public sealed class MetadataApiClient : IDisposable
         GetChild(parent, localName)
             ?? throw new MetadataApiException($"SOAP response is missing expected element '{localName}'.");
 
-    private static IEnumerable<XElement> GetChildren(XElement parent, string localName) =>
-        parent.Elements().Where(e => string.Equals(e.Name.LocalName, localName, StringComparison.Ordinal));
-
     private static string? GetString(XElement parent, string localName) => GetChild(parent, localName)?.Value;
 
     private static bool GetBool(XElement parent, string localName) =>
-        bool.TryParse(GetString(parent, localName), out bool val) && val;
-
-    private static bool? GetNullableBool(XElement parent, string localName) =>
-        bool.TryParse(GetString(parent, localName), out bool val) ? val : null;
-
-    private static int GetInt(XElement parent, string localName) =>
-        int.TryParse(GetString(parent, localName), NumberStyles.Integer, CultureInfo.InvariantCulture, out int val)
-            ? val
-            : 0;
-
-    private static int? GetNullableInt(XElement parent, string localName) =>
-        int.TryParse(GetString(parent, localName), NumberStyles.Integer, CultureInfo.InvariantCulture, out int val)
-            ? val
-            : null;
-
-    private static double GetDouble(XElement parent, string localName) =>
-        double.TryParse(GetString(parent, localName), NumberStyles.Float, CultureInfo.InvariantCulture, out double val)
-            ? val
-            : 0.0;
+        ParseBool(GetString(parent, localName));
 }

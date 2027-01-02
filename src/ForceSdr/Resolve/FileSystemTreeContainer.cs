@@ -33,6 +33,21 @@ public sealed class FileSystemTreeContainer : ITreeContainer
     public bool Exists(string fsPath)
     {
         string full = ResolvePath(fsPath);
+        if (_cache is not null && !EndsWithSeparator(full))
+        {
+            if (_cache.ContainsKey(full))
+            {
+                return true;
+            }
+
+            string? parent = Path.GetDirectoryName(full);
+            if (parent is not null && _cache.TryGetValue(parent, out DirectoryCacheEntry? entry))
+            {
+                string name = Path.GetFileName(full);
+                return entry.AllNames.Contains(name);
+            }
+        }
+
         return File.Exists(full) || Directory.Exists(full);
     }
 
@@ -89,8 +104,38 @@ public sealed class FileSystemTreeContainer : ITreeContainer
         return File.OpenRead(full);
     }
 
-    public string? Find(TreeFileType fileType, string name, string directory) =>
-        this.FindDefault(fileType, name, directory);
+    public string? Find(TreeFileType fileType, string name, string directory)
+    {
+        if (_cache is not null)
+        {
+            string full = ResolvePath(directory);
+            if (!_cache.TryGetValue(full, out DirectoryCacheEntry? cached))
+            {
+                cached = LoadDirectoryEntry(full);
+                _cache[full] = cached;
+            }
+
+            if (!cached.ByBaseName.TryGetValue(name, out List<string>? candidates))
+            {
+                return null;
+            }
+
+            foreach (string entry in candidates)
+            {
+                string fullPath = Path.Combine(directory, entry);
+                bool isMetaXml = MetadataPath.ParseMetadataXml(fullPath) is not null;
+                bool matchesType = fileType == TreeFileType.MetadataXml ? isMetaXml : !isMetaXml;
+                if (matchesType)
+                {
+                    return fullPath;
+                }
+            }
+
+            return null;
+        }
+
+        return this.FindDefault(fileType, name, directory);
+    }
 
     private string ResolvePath(string fsPath) =>
         !string.IsNullOrEmpty(_cwd) && !Path.IsPathRooted(fsPath)
@@ -134,20 +179,32 @@ public sealed class FileSystemTreeContainer : ITreeContainer
         try
         {
             var names = new List<string>();
+            var allNames = new HashSet<string>(StringComparer.Ordinal);
             var isDirMap = new Dictionary<string, bool>(StringComparer.Ordinal);
+            var byBaseName = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             var dirInfo = new DirectoryInfo(fullPath);
 
             foreach (FileSystemInfo info in dirInfo.EnumerateFileSystemInfos())
             {
                 names.Add(info.Name);
+                allNames.Add(info.Name);
                 // Omit symlinks so IsDirectory follows them via Directory.Exists.
                 if (info.LinkTarget is null)
                 {
                     isDirMap[info.Name] = info.Attributes.HasFlag(FileAttributes.Directory);
                 }
+
+                string baseName = MetadataPath.BaseName(info.Name);
+                if (!byBaseName.TryGetValue(baseName, out List<string>? bucket))
+                {
+                    bucket = [];
+                    byBaseName[baseName] = bucket;
+                }
+
+                bucket.Add(info.Name);
             }
 
-            return new DirectoryCacheEntry(names, isDirMap);
+            return new DirectoryCacheEntry(names, allNames, isDirMap, byBaseName);
         }
         catch (Exception ex) when (ex is DirectoryNotFoundException or IOException)
         {
@@ -157,10 +214,12 @@ public sealed class FileSystemTreeContainer : ITreeContainer
 
     private sealed record DirectoryCacheEntry(
         IReadOnlyList<string> Names,
-        IReadOnlyDictionary<string, bool> IsDirectoryByName)
+        IReadOnlySet<string> AllNames,
+        IReadOnlyDictionary<string, bool> IsDirectoryByName,
+        IReadOnlyDictionary<string, List<string>> ByBaseName)
     {
         public static readonly DirectoryCacheEntry Empty =
-            new([], new Dictionary<string, bool>(StringComparer.Ordinal));
+            new([], new HashSet<string>(StringComparer.Ordinal), new Dictionary<string, bool>(StringComparer.Ordinal), new Dictionary<string, List<string>>(StringComparer.Ordinal));
     }
 
     private sealed class CacheScope(FileSystemTreeContainer owner) : IDisposable
