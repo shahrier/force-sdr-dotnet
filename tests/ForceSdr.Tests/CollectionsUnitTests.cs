@@ -120,6 +120,91 @@ public sealed class CollectionsUnitTests
     }
 
     [Fact]
+    public void Add_ReclassifiesReusedSourceComponentAcrossDestructiveAndConstructiveSets()
+    {
+        var registry = new RegistryAccess();
+        var component = new SourceComponent("LegacyService", registry.GetTypeByName("ApexClass"));
+        var set = new ComponentSet(registry);
+
+        set.Add(component, DestructiveChangesType.Pre);
+        Assert.Equal([DestructiveChangesType.Pre], set.GetTypesOfDestructiveChanges());
+        Assert.True(component.IsMarkedForDelete);
+
+        set.Add(component, DestructiveChangesType.Post);
+        Assert.Equal([DestructiveChangesType.Post], set.GetTypesOfDestructiveChanges());
+        Assert.Contains("LegacyService", set.GetPackageXml(4, DestructiveChangesType.Post));
+        Assert.DoesNotContain("LegacyService", set.GetPackageXml(4, DestructiveChangesType.Pre));
+
+        set.Add(component);
+        Assert.Empty(set.GetTypesOfDestructiveChanges());
+        Assert.False(component.IsMarkedForDelete);
+        Assert.Null(component.DestructiveChangesType);
+        Assert.Contains("LegacyService", set.GetPackageXml());
+
+        set.Add(component, DestructiveChangesType.Post);
+        Assert.Equal([DestructiveChangesType.Post], set.GetTypesOfDestructiveChanges());
+        Assert.True(component.IsMarkedForDelete);
+        Assert.Equal(DestructiveChangesType.Post, component.DestructiveChangesType);
+        Assert.Contains("LegacyService", set.GetPackageXml(4, DestructiveChangesType.Post));
+        Assert.DoesNotContain("LegacyService", set.GetPackageXml());
+
+        // File-backed SourceComponent (with Xml/Content) reclassifying Constructive -> Post -> Constructive
+        VirtualTreeContainer tree = VirtualTreeContainer.FromTextFiles(new Dictionary<string, string>
+        {
+            ["/proj/classes/FileSvc.cls"] = "public class FileSvc {}",
+            ["/proj/classes/FileSvc.cls-meta.xml"] = "<ApexClass/>"
+        });
+        SourceComponent fileBacked = Assert.Single(
+            new MetadataResolver(registry, tree, useFsForceIgnore: false).GetComponentsFromPath("/proj/classes/FileSvc.cls"));
+
+        var fileSet = new ComponentSet(registry);
+        fileSet.Add(fileBacked);
+        Assert.Contains("FileSvc", fileSet.GetPackageXml());
+        Assert.Empty(fileSet.GetTypesOfDestructiveChanges());
+
+        fileSet.Add(fileBacked, DestructiveChangesType.Post);
+        Assert.Equal([DestructiveChangesType.Post], fileSet.GetTypesOfDestructiveChanges());
+        Assert.Contains("FileSvc", fileSet.GetPackageXml(4, DestructiveChangesType.Post));
+        Assert.DoesNotContain("FileSvc", fileSet.GetPackageXml());
+
+        fileSet.Add(fileBacked);
+        Assert.Empty(fileSet.GetTypesOfDestructiveChanges());
+        Assert.False(fileBacked.IsMarkedForDelete);
+        Assert.Null(fileBacked.DestructiveChangesType);
+        Assert.Contains("FileSvc", fileSet.GetPackageXml());
+    }
+
+    [Fact]
+    public void Add_ReclassifyingSplitPackageComponentPreservesSiblingConstructiveEntry()
+    {
+        var registry = new RegistryAccess();
+        VirtualTreeContainer tree = VirtualTreeContainer.FromTextFiles(new Dictionary<string, string>
+        {
+            ["/pkg1/classes/Shared.cls"] = "public class Shared {}",
+            ["/pkg1/classes/Shared.cls-meta.xml"] = "<ApexClass/>",
+            ["/pkg2/classes/Shared.cls"] = "public class Shared {}",
+            ["/pkg2/classes/Shared.cls-meta.xml"] = "<ApexClass/>"
+        });
+
+        var resolver = new MetadataResolver(registry, tree, useFsForceIgnore: false);
+        SourceComponent pkg1 = Assert.Single(resolver.GetComponentsFromPath("/pkg1/classes/Shared.cls"));
+        SourceComponent pkg2 = Assert.Single(resolver.GetComponentsFromPath("/pkg2/classes/Shared.cls"));
+
+        var set = new ComponentSet(registry);
+        set.Add(pkg1);
+        set.Add(pkg2);
+        Assert.Equal(2, set.GetSourceComponents(new MetadataMember("Shared", "ApexClass")).Count);
+
+        set.Add(pkg2, DestructiveChangesType.Post);
+
+        Assert.Equal([DestructiveChangesType.Post], set.GetTypesOfDestructiveChanges());
+        Assert.Contains("Shared", set.GetPackageXml());
+        Assert.Contains("Shared", set.GetPackageXml(4, DestructiveChangesType.Post));
+        Assert.False(pkg1.IsMarkedForDelete);
+        Assert.True(pkg2.IsMarkedForDelete);
+    }
+
+    [Fact]
     public void GetComponentFilenames_FindsTopLevelAndChildFiles()
     {
         VirtualTreeContainer tree = VirtualTreeContainer.FromTextFiles(new Dictionary<string, string>

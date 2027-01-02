@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to stamp into packages (e.g. 0.1.0)'
+        description: 'Version to stamp into packages (e.g. 0.1.1)'
         required: false
-        default: '0.1.0'
+        default: '0.1.1'
 
 permissions:
   contents: write
@@ -33,7 +33,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Determine version
         id: ver
@@ -44,11 +44,11 @@ jobs:
           elif [[ -n "${{ inputs.version }}" ]]; then
             echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
           else
-            echo "version=0.1.0" >> "$GITHUB_OUTPUT"
+            echo "version=0.1.1" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
@@ -73,7 +73,7 @@ jobs:
           Compress-Archive -Path ./artifacts/cli/force-sdr.exe -DestinationPath ./artifacts/dist/force-sdr-${{ matrix.rid }}.zip -Force
 
       - name: Upload CLI artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: force-sdr-${{ matrix.rid }}
           path: ./artifacts/dist/*
@@ -83,7 +83,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Determine version
         id: ver
@@ -94,11 +94,11 @@ jobs:
           elif [[ -n "${{ inputs.version }}" ]]; then
             echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
           else
-            echo "version=0.1.0" >> "$GITHUB_OUTPUT"
+            echo "version=0.1.1" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
@@ -112,7 +112,7 @@ jobs:
         run: dotnet pack src/ForceSdr/ForceSdr.csproj -c Release --no-build -p:Version=${{ steps.ver.outputs.version }} -p:ContinuousIntegrationBuild=true -o ./artifacts/nupkg
 
       - name: Upload NuGet artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nuget-packages
           path: ./artifacts/nupkg/*
@@ -126,7 +126,7 @@ jobs:
 
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release-assets
           merge-multiple: true
@@ -136,7 +136,7 @@ jobs:
         run: sha256sum * > SHA256SUMS.txt
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
@@ -153,12 +153,12 @@ jobs:
 
     steps:
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
       - name: Download NuGet artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: nuget-packages
           path: ./nupkg

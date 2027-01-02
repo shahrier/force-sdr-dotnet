@@ -110,6 +110,76 @@ public sealed class ConvertUnitTests
     }
 
     [Theory]
+    [InlineData("../outside.txt")]
+    [InlineData("/abs.txt")]
+    [InlineData("C:/abs.txt")]
+    [InlineData("bad\0.txt")]
+    public void StaticResource_RejectsAllUnsafeZipEntries(string entryPath)
+    {
+        byte[] badZipBytes;
+        using (var ms = new MemoryStream())
+        {
+            using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                ZipArchiveEntry entry = zip.CreateEntry(entryPath);
+                using Stream s = entry.Open();
+                s.Write(Encoding.UTF8.GetBytes("bad"));
+            }
+
+            badZipBytes = ms.ToArray();
+        }
+
+        VirtualTreeContainer tree = VirtualTreeContainer.FromFiles(new Dictionary<string, byte[]>
+        {
+            ["/md/staticresources/bad.resource"] = badZipBytes,
+            ["/md/staticresources/bad.resource-meta.xml"] = Encoding.UTF8.GetBytes(
+                "<StaticResource xmlns=\"http://soap.sforce.com/2006/04/metadata\"><cacheControl>Public</cacheControl><contentType>application/zip</contentType></StaticResource>")
+        });
+
+        var registry = new RegistryAccess();
+        ComponentSet set = ComponentSet.FromSource(new FromSourceOptions
+        {
+            FsPaths = ["/md"],
+            Tree = tree,
+            Registry = registry,
+            UseFsForceIgnore = false
+        });
+
+        var converter = new MetadataConverter(registry);
+        Assert.Throws<ConversionException>(() =>
+            converter.Convert(set, MetadataFormat.Source, new ConvertOutputOptions { Type = ConvertOutputType.Zip }));
+    }
+
+    [Theory]
+    [InlineData("/classes/Abs.cls", typeof(ConversionException))]
+    [InlineData("classes/bad\0.cls", typeof(ConversionException))]
+    [InlineData("../escape.cls", typeof(InvalidOperationException))]
+    [InlineData("C:/drive.cls", typeof(ConversionException))]
+    public void MetadataConverter_RejectsUnsafeNormalizedOutputPaths(string badOutputPath, Type expectedException)
+    {
+        var registry = new RegistryAccess();
+        var badType = new MetadataType
+        {
+            Id = "apexclass",
+            Name = "ApexClass",
+            DirectoryName = badOutputPath,
+            Suffix = "cls"
+        };
+        var comp = new SourceComponent("Bad", badType, VirtualTreeContainer.FromTextFiles(new Dictionary<string, string>
+        {
+            ["/src/Bad.cls"] = "public class Bad {}",
+            ["/src/Bad.cls-meta.xml"] = "<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\"><apiVersion>68.0</apiVersion><status>Active</status></ApexClass>"
+        }), ForceIgnore.Empty, xml: "/src/Bad.cls-meta.xml", content: "/src/Bad.cls");
+
+        var set = new ComponentSet(registry);
+        set.Add(comp);
+
+        var converter = new MetadataConverter(registry);
+        Assert.Throws(expectedException, () =>
+            converter.Convert(set, MetadataFormat.Metadata, new ConvertOutputOptions { Type = ConvertOutputType.Zip }));
+    }
+
+    [Theory]
     [InlineData("{invalid json")]
     [InlineData("{\"unknownProp\":true}")]
     [InlineData("{\"outputDir\":\"../outside\"}")]

@@ -323,9 +323,17 @@ public sealed class MetadataConverter
 
     private static string NormalizeRelativeEntryPath(string outputPath)
     {
-        string posix = MetadataPath.NormalizeToPosix(outputPath).TrimStart('/');
+        string posix = MetadataPath.NormalizeToPosix(outputPath);
+        if (posix.Contains('\0', StringComparison.Ordinal)
+            || posix.StartsWith('/')
+            || posix.Contains(':', StringComparison.Ordinal))
+        {
+            throw new ConversionException(
+                $"The write path '{outputPath}' contains invalid traversal segments.");
+        }
+
         string[] segments = posix.Split('/');
-        if (segments.Any(s => s == "..") || posix.Contains(':', StringComparison.Ordinal))
+        if (segments.Any(s => s == ".."))
         {
             throw new ConversionException(
                 $"The write path '{outputPath}' contains invalid traversal segments.");

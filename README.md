@@ -6,6 +6,12 @@
 
 A Native-AOT-friendly C#/.NET 10 port of Salesforce's [`@salesforce/source-deploy-retrieve`](https://github.com/forcedotcom/source-deploy-retrieve) (baseline: `13.18.0`, API `68.0` default, Apache-2.0). Ships with **zero third-party runtime dependencies**, `System.Text.Json` source generation (`<IsAotCompatible>true</IsAotCompatible>`), DTD-prohibited XML parsing, zip-slip protection, token redaction, and snapshot parity tests in [`parity/`](https://github.com/shahrier/force-sdr-dotnet/blob/main/parity/README.md).
 
+## Why This Project Exists
+
+Salesforce's official implementation is Node.js-based and carries the corresponding runtime and dependency requirements. A January 2027 GitHub repository search found no other public C# port of `@salesforce/source-deploy-retrieve`; this project provides the same core source/MDAPI workflows as a Native-AOT-capable .NET library and standalone sidecar, while keeping the implementation independently useful to .NET, Node, Electron, Python, Go, and CI consumers.
+
+The goal is not to duplicate every upstream Salesforce CLI integration. OAuth and org-alias storage, Source Tracking, and Salesforce CLI-specific behavior remain intentionally outside the current scope. Upstream behavior is checked through dedicated parity snapshots, with documented limits rather than a claim of complete API compatibility.
+
 ## C# Library Quick Start
 
 Install from [NuGet.org](https://www.nuget.org/packages/ForceSdr) (`net10.0`):

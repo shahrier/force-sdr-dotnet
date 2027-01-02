@@ -261,7 +261,9 @@ public sealed class StaticResourceMetadataTransformer(RegistryAccess registry, C
 
     private static void ValidateNoZipSlip(string entryName, string componentName)
     {
-        if (entryName.StartsWith('/') || entryName.Contains(':', StringComparison.Ordinal))
+        if (entryName.Contains('\0', StringComparison.Ordinal)
+            || entryName.StartsWith('/')
+            || entryName.Contains(':', StringComparison.Ordinal))
         {
             throw new ConversionException(
                 $"Entry '{entryName}' in static resource '{componentName}' resolves to a location outside the extraction directory.");

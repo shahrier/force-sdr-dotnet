@@ -214,20 +214,20 @@ public sealed class ComponentSet : IEnumerable<IMetadataComponent>
             _components[key] = new DecodeableMap<SourceComponent>();
         }
 
-        if (deletionType is null)
-        {
-            var stub = new SourceComponent(component.FullName, component.Type);
-            string stubKey = SourceKey(stub);
-            if (!_manifestComponents.ContainsKey(key))
-            {
-                _manifestComponents[key] = new DecodeableMap<SourceComponent>();
-            }
-
-            _manifestComponents[key][stubKey] = stub;
-        }
-
         if (component is not SourceComponent sourceComponent)
         {
+            if (deletionType is null)
+            {
+                var stub = new SourceComponent(component.FullName, component.Type);
+                string stubKey = SourceKey(stub);
+                if (!_manifestComponents.ContainsKey(key))
+                {
+                    _manifestComponents[key] = new DecodeableMap<SourceComponent>();
+                }
+
+                _manifestComponents[key][stubKey] = stub;
+            }
+
             return;
         }
 
@@ -236,6 +236,8 @@ public sealed class ComponentSet : IEnumerable<IMetadataComponent>
 
         if (deletionType is { } phase)
         {
+            RemoveFromManifestMap(key, srcKey);
+            RemoveFromDestructiveMaps(key, srcKey);
             sourceComponent.SetMarkedForDelete(phase);
             DecodeableMap<DecodeableMap<SourceComponent>> phaseMap = _destructiveComponents[phase];
             if (!phaseMap.ContainsKey(key))
@@ -248,6 +250,8 @@ public sealed class ComponentSet : IEnumerable<IMetadataComponent>
         }
         else
         {
+            RemoveFromDestructiveMaps(key, srcKey);
+            sourceComponent.SetMarkedForDelete(null);
             if (!_manifestComponents.ContainsKey(key))
             {
                 _manifestComponents[key] = new DecodeableMap<SourceComponent>();
@@ -532,6 +536,33 @@ public sealed class ComponentSet : IEnumerable<IMetadataComponent>
         }
 
         return [.. collection.Values];
+    }
+
+    private void RemoveFromManifestMap(string key, string sourceKey)
+    {
+        if (_manifestComponents.TryGetValue(key, out DecodeableMap<SourceComponent>? components)
+            && components.Remove(sourceKey)
+            && components.Count == 0)
+        {
+            _manifestComponents.Remove(key);
+        }
+    }
+
+    private void RemoveFromDestructiveMaps(string key, string sourceKey)
+    {
+        foreach (DecodeableMap<DecodeableMap<SourceComponent>> phaseMap in _destructiveComponents.Values)
+        {
+            if (!phaseMap.TryGetValue(key, out DecodeableMap<SourceComponent>? components)
+                || !components.Remove(sourceKey))
+            {
+                continue;
+            }
+
+            if (components.Count == 0)
+            {
+                phaseMap.Remove(key);
+            }
+        }
     }
 
     private static ComponentSet BuildFromResolvedManifest(

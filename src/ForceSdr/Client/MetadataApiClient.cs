@@ -598,6 +598,15 @@ public sealed class MetadataApiClient : IDisposable
                 continue;
             }
 
+            if (normalized.Contains('\0', StringComparison.Ordinal)
+                || normalized.StartsWith('/')
+                || normalized.Contains(':', StringComparison.Ordinal)
+                || normalized.Split('/').Any(s => s == ".."))
+            {
+                throw new ConversionException(
+                    $"Entry '{entry.FullName}' resolves to a location outside the extraction directory.");
+            }
+
             string destPath = Path.GetFullPath(
                 Path.Combine(rootFull, normalized.Replace('/', Path.DirectorySeparatorChar)));
 

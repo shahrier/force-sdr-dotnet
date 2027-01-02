@@ -474,15 +474,21 @@ public sealed class ClientUnitTests
         }
     }
 
-    [Fact]
-    public async Task RetrieveToDirectoryAsync_RejectsZipSlipInMetadataFormatExtraction()
+    [Theory]
+    [InlineData("../../evil.txt")]
+    [InlineData("nested/../../evil.txt")]
+    [InlineData("/absolute.txt")]
+    [InlineData("C:/absolute.txt")]
+    [InlineData(@"..\outside.txt")]
+    [InlineData("classes/bad\0.cls")]
+    public async Task RetrieveToDirectoryAsync_RejectsZipSlipInMetadataFormatExtraction(string entryPath)
     {
         byte[] maliciousZip;
         using (var ms = new MemoryStream())
         {
             using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
             {
-                WriteZipText(zip, "../../evil.txt", "pwned");
+                WriteZipText(zip, entryPath, "pwned");
             }
 
             maliciousZip = ms.ToArray();

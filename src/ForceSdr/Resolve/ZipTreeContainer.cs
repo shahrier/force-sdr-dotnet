@@ -22,9 +22,8 @@ public sealed class ZipTreeContainer : ITreeContainer
 
         foreach (ZipArchiveEntry entry in archive.Entries)
         {
-            string raw = entry.FullName.Replace('\\', '/');
-            bool isDirEntry = raw.EndsWith('/');
-            string normalized = NormalizeZipPath(raw);
+            bool isDirEntry = entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\');
+            string normalized = NormalizeZipPath(entry.FullName);
 
             if (string.IsNullOrEmpty(normalized) || normalized == ".")
             {
@@ -165,6 +164,16 @@ public sealed class ZipTreeContainer : ITreeContainer
         }
 
         string posix = path.Replace('\\', '/');
+        if (posix.Contains('\0', StringComparison.Ordinal))
+        {
+            throw new TypeInferenceException(path, $"{path}: ZIP path must not contain null characters");
+        }
+
+        if (posix.StartsWith('/') || (posix.Length >= 2 && char.IsLetter(posix[0]) && posix[1] == ':'))
+        {
+            throw new TypeInferenceException(path, $"{path}: ZIP path must be relative");
+        }
+
         string[] rawSegments = posix.Split('/');
         var stack = new List<string>(rawSegments.Length);
 
@@ -177,12 +186,7 @@ public sealed class ZipTreeContainer : ITreeContainer
 
             if (segment == "..")
             {
-                if (stack.Count > 0)
-                {
-                    stack.RemoveAt(stack.Count - 1);
-                }
-
-                continue;
+                throw new TypeInferenceException(path, $"{path}: ZIP path must not contain '..' segments");
             }
 
             stack.Add(segment);

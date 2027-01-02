@@ -64,6 +64,28 @@ public sealed class ResolveUnitTests
         Assert.Contains(components, c => c.Type.Id == "lightningcomponentbundle" && c.FullName == "zipCard");
     }
 
+    [Theory]
+    [InlineData("../outside.txt")]
+    [InlineData(@"..\outside.txt")]
+    [InlineData("nested/../../outside.txt")]
+    [InlineData("/absolute.txt")]
+    [InlineData("C:/absolute.txt")]
+    [InlineData("bad\0name.txt")]
+    public void ZipTreeContainer_RejectsUnsafeArchivePaths(string entryPath)
+    {
+        using var ms = new MemoryStream();
+        using (var writer = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            WriteZipEntry(writer, entryPath, "unsafe");
+        }
+
+        ms.Position = 0;
+        using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
+
+        TypeInferenceException ex = Assert.Throws<TypeInferenceException>(() => new ZipTreeContainer(archive));
+        Assert.Equal(entryPath, ex.Path);
+    }
+
     [Fact]
     public void ForceIgnore_EvaluatesCommentsNegationDirectoryRulesAndDefaults()
     {
